@@ -458,6 +458,9 @@ def run_state_engine(
         _mk = cfg["climatology"]["masking"]
         if not _mk.get("apply_ice_mask") or int(_mk.get("ice_threshold_percent", -1)) != 15:
             raise d1_policy.PolicyError("d1 requires apply_ice_mask: true and ice_threshold_percent: 15")
+    # --- Reporting domain (d1 or d1f), chosen once: it changes R only, never detection ---
+    from mhw import d1f_footprint
+    fp = d1f_footprint.active()     # None in d1 mode; fails closed on a missing/altered footprint folder
 
     # --- Load climatology ---
     theta90, mu_arr, lats, lons = _load_climatology(cfg, region_id)
@@ -636,7 +639,10 @@ def run_state_engine(
         ra0 = d1_policy.runtime_arrays(pol, np.array([np.datetime64(str(start_date))]), lats, lons)
         from mhw.states.aggregates import _load_mask_weights
         mask0, _w0 = _load_mask_weights(region_id, lats, lons)
-        out_R = ((mask0 > 0) & ~ra0["fixed"]).astype(np.uint8)
+        out_R = (mask0 > 0) & ~ra0["fixed"]
+        if fp is not None:              # D1F: the 109 OISST-land cells also leave the retained membership
+            out_R &= ~fp.grid(lats, lons)
+        out_R = out_R.astype(np.uint8)
         if not out_present.all():
             out_reason[out_present == 0] = 0     # REASON["absent_input"]
 
@@ -693,6 +699,8 @@ def run_state_engine(
                     "units": "1"})
         ds.attrs.update(d1_policy_sums_sha256=d1_policy.POLICY_SUMS_SHA256,
                         d1_history_map_sha256=pol.history_map_sha or "")
+        if fp is not None:
+            ds.attrs[d1f_footprint.ATTR] = fp.sums_sha256
     return ds, state
 
 

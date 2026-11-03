@@ -240,6 +240,8 @@ def aggregate_region(
     # and the denominator for every date. Stores without R (legacy vintages) keep the original mask exactly.
     if "R" in ds.data_vars:
         assert_dims(ds["R"], ("lat", "lon"), "state store variable R")
+        from mhw.d1f_footprint import check_store
+        check_store(ds)     # refuse a d1/d1f store read in the other mode
         mask = (mask.astype(bool) & ds["R"].values.astype(bool)).astype(np.uint8)
     # Region-masked weights: w_g = cos(lat) * mask_g  — shape (n_lat, n_lon)
     # Use float64 for sums to preserve accuracy across many grid cells
@@ -324,6 +326,8 @@ def coverage_daily(ds: xr.Dataset, mask: np.ndarray, weights: np.ndarray) -> pd.
     for v in ("reason", "ice_class", "ice_flags", "V", "A", "R", "input_present"):
         if v not in ds.data_vars:
             raise KeyError(f"coverage_daily needs D1 state variable {v!r}")
+    from mhw.d1f_footprint import check_store
+    fp = check_store(ds)    # None in d1 mode; in d1f mode the store must carry the bound footprint
     Rm = mask.astype(bool) & ds["R"].values.astype(bool)
     orig = mask.astype(bool)
     w = weights.astype(np.float64)
@@ -357,6 +361,14 @@ def coverage_daily(ds: xr.Dataset, mask: np.ndarray, weights: np.ndarray) -> pd.
     sc = out["share_scorable"].to_numpy()
     status = np.where(sc <= 0, "wholly_unscorable", np.where(sc >= 1 - 1e-12, "fully_scorable", "partially_scorable"))
     out["status"] = np.where(present, status, "absent_input")
+    if fp is not None:
+        # D1F: the two removed categories are published separately (Col. Raj 2026-11-02), appended after the D1 columns.
+        F = fp.grid(ds["lat"].values, ds["lon"].values) & orig
+        W_fix = float((w * (orig & ~Rm & ~F)).sum()); W_fp = float((w * F).sum())
+        if abs(W_fix + W_fp + W_ret - W_orig) > 1e-9 * W_orig:
+            raise RuntimeError("removed categories do not account for the original weight")
+        out["removed_share_ice_reliability"] = W_fix / W_orig
+        out["outside_footprint_share"] = W_fp / W_orig
     tot = out[[f"share_{n}" for n in COVERAGE_REASONS]].sum(axis=1)
     if (np.abs(tot.to_numpy() - 1.0) > 1e-9).any():
         raise RuntimeError(f"coverage partition does not sum to 1 on {int((np.abs(tot - 1) > 1e-9).sum())} day(s)")
