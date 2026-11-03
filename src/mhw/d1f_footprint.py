@@ -215,18 +215,20 @@ def gates(release: Path, mask_path: Path, table: Path, out: Path) -> dict:
         keys = d1_policy.cell_key(la, lo)
         R = (msel.values > 0) & ~np.isin(keys, np.fromiter(fixed, np.int64, len(fixed)))
         tab = fp.grid(lats, lons)
+        own = np.isin(keys, np.fromiter(fp.zone_keys(z), np.int64, len(fp.zone_keys(z))))   # this zone's own table cells
         land = _lsmask_on(mask_path, lats, lons) == 0
         n_sst = np.zeros(R.shape, np.int64); n_days = 0
         for f in files:
             ds = xr.open_dataset(f)
             t = pd.DatetimeIndex(ds["time"].values)
-            sel = t <= pd.Timestamp("2026-08-31")
+            sel = t.normalize() <= pd.Timestamp("2026-08-31")      # OISST stamps are 12:00; compare calendar days
             v = ds["sst"].values[sel]
             n_sst += np.isfinite(v).sum(axis=0); n_days += int(sel.sum()); ds.close()
         never = n_sst == 0
         exp_tab = sum(EXPECTED_COUNTS[c] for c in PARENTS.get(z, (z,)))
         r = {"n_days": n_days, "retained": int(R.sum()), "table_in_box_retained": int((tab & R).sum()),
-             "table_outside_retained": int((tab & ~R).sum()), "expected_table_count": exp_tab,
+             "table_outside_retained": int((own & ~R).sum()), "expected_table_count": exp_tab,
+             "other_zone_table_cells_in_box_outside_R": int((tab & ~own & ~R).sum()),   # neighbours' cells; report only
              "gate1_table_not_land": int((tab & R & ~land).sum()), "gate1_land_not_in_table": int((R & land & ~tab).sum()),
              "gate2_table_has_sst": int((tab & R & ~never).sum()), "gate2_never_not_in_table": int((R & never & ~tab).sum())}
         r["pass"] = (n_days == 16314 and r["table_in_box_retained"] == exp_tab and r["table_outside_retained"] == 0
