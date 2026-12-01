@@ -393,7 +393,8 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
     new_days = pd.date_range(record.CERTIFIED_THROUGH + timedelta(days=1), through, freq="D")
     fp = pd.read_csv(release / "payload" / "policy" / "D1F-footprint" / "footprint_exclusions.csv")
     raw = root / "data" / "raw"
-    out: dict = {"new_days": len(new_days), "footprint_hits": [], "version_checked": 0, "outage_days": []}
+    out: dict = {"new_days": len(new_days), "footprint_hits": [], "version_checked": 0, "outage_days": [],
+                 "domain_blank_days": [], "global_ice_cells": {}}
     ice_absent_all = {d: True for d in new_days}
     for z in PRODUCTS:
         files = sorted(raw.glob(f"oisst_{z}_{record.CERTIFIED_THROUGH.year}.nc")) + \
@@ -407,7 +408,8 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
             ice = ds["ice"].values[sel]
             tt = t[sel]
             lats, lons = ds.lat.values, ds.lon.values
-        # (c) ice absent everywhere in this zone on a new day
+        # ice absent over this zone on a new day (information only: a domain-wide blank is NOT an outage —
+        # at the September minimum the whole domain can be ice-free; the census covers region-wide blanks)
         for i, d in enumerate(tt):
             if np.isfinite(ice[i]).any():
                 ice_absent_all[d] = False
@@ -425,8 +427,10 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
     if out["footprint_hits"]:
         raise TailStop(f"SST appeared at {len(out['footprint_hits'])} excluded footprint cell-day(s): "
                        f"{out['footprint_hits'][:3]} … — tail stopped for review (GO note 4a)")
-    out["outage_days"] = sorted(d.date().isoformat() for d, absent in ice_absent_all.items() if absent)
-    # (b) OISST version of every new per-day file we hold
+    out["domain_blank_days"] = sorted(d.date().isoformat() for d, absent in ice_absent_all.items() if absent)
+    # (b) OISST version of every new per-day file we hold, and (c) the record's outage test on the same file:
+    # a global outage day has not one ice value anywhere on Earth (mhw.climatology.ice_outage; 171 such days
+    # in the sealed record). Such a day is flagged for every zone until admin rules on it (note 05 §4).
     ncei_dir = root / "data" / "incoming" / "ncei_daily"
     log_p = root / "version_log.json"
     seen = json.loads(log_p.read_text()) if log_p.exists() else {}
@@ -434,8 +438,13 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
     for d in new_days:
         key = d.strftime("%Y%m%d")
         cands = sorted(ncei_dir.glob(f"oisst-avhrr-v02r01.{key}*.nc"))
-        if not cands and key in seen:
+        if not cands and key in seen:          # checked on an earlier night; the per-day file is gone
             out["version_checked"] += 1
+            n_prev = seen[key].get("global_ice_cells")
+            if n_prev is not None:
+                out["global_ice_cells"][d.date().isoformat()] = n_prev
+                if n_prev == 0:
+                    out["outage_days"].append(d.date().isoformat())
             continue
         if not cands:
             # A new day already held in the frozen inputs (the release's current-year files run past the
@@ -448,10 +457,14 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
         for p in cands:
             with xr.open_dataset(p) as ds:
                 bad = check_oisst_attrs(dict(ds.attrs))
+                n_ice = int(np.isfinite(ds["ice"].values).sum())
+            out["global_ice_cells"][d.date().isoformat()] = n_ice
+            if n_ice == 0:
+                out["outage_days"].append(d.date().isoformat())
             if bad:
                 raise TailStop(f"{p.name}: OISST version differs from v2.1 ({'; '.join(bad)}) — a new version "
                                "needs a fresh footprint review (GO note 4b)")
-            seen[key] = {"file": p.name, "product_version": OISST_PRODUCT_VERSION}
+            seen[key] = {"file": p.name, "product_version": OISST_PRODUCT_VERSION, "global_ice_cells": n_ice}
         out["version_checked"] += 1
     log_p.write_text(json.dumps(seen, indent=0, sort_keys=True))
     return out
