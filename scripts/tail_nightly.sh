@@ -66,14 +66,31 @@ THROUGH="$(python3 -c "import json;print(json.load(open('$PUBLISH_DIR/TAIL.json'
 log "tail published: status=$STATUS through=$THROUGH"
 (cd "$PUBLISH_DIR" && shasum -a 256 -c --quiet TAIL_SHA256SUMS) || { log "ERROR: TAIL_SHA256SUMS does not verify"; exit 3; }
 
-# Runs of ≥ 5 consecutive region-wide blank-ice days are reported to admin by handoff (ruling §2).
-NEW_RUNS="$(python3 - "$PUBLISH_DIR/blank_runs.csv" <<'EOF'
-import csv, sys
-rows = [r for r in csv.DictReader(open(sys.argv[1])) if int(r["days"]) >= 5]
-print(len(rows))
+# Runs of ≥ 5 consecutive region-wide blank-ice days are reported to admin by handoff (ruling §2),
+# one note per run. A ledger of already-reported runs (zone,start) lives beside the run root, so the
+# reminder names only runs that are NEW tonight; an open run that merely extends is not re-reported.
+LEDGER="$TAIL_ROOT/reported_blank_runs.csv"
+NEW_RUNS="$(python3 - "$PUBLISH_DIR/blank_runs.csv" "$LEDGER" <<'EOF'
+import csv, os, sys
+runs = [r for r in csv.DictReader(open(sys.argv[1])) if int(r["days"]) >= 5]
+seen = set()
+if os.path.exists(sys.argv[2]):
+    seen = {(r["zone"], r["start"]) for r in csv.DictReader(open(sys.argv[2]))}
+new = [r for r in runs if (r["zone"], r["start"]) not in seen]
+for r in new:
+    print(f"{r['zone']} {r['start']}..{r['end']} ({r['days']} d)")
+if new:
+    with open(sys.argv[2], "a") as f:
+        if not seen:
+            f.write("zone,start,first_seen_end\n")
+        for r in new:
+            f.write(f"{r['zone']},{r['start']},{r['end']}\n")
 EOF
 )"
-[ "$NEW_RUNS" = "0" ] || log "NOTE: $NEW_RUNS blank-ice run(s) of >= 5 days in blank_runs.csv — report to admin"
+if [ -n "$NEW_RUNS" ]; then
+    log "NOTE: NEW blank-ice run(s) of >= 5 days — one handoff to admin each:"
+    printf '%s\n' "$NEW_RUNS" | while IFS= read -r line; do log "    $line"; done
+fi
 
 if [ "${NO_PUSH:-0}" = "1" ]; then
     log "NO_PUSH=1 — not pushing"; exit 0
