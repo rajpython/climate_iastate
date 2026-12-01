@@ -37,6 +37,8 @@ RELEASE="${RELEASE:-$PROJECT_DIR/data/derived/releases/$RECORD_ID}"   # sealed r
 RECORD_DIR="${RECORD_DIR:-$PROJECT_DIR/data/record/mhw-d1f}"          # staged record (read only)
 PUBLISH_DIR="${PUBLISH_DIR:-$PROJECT_DIR/data/record/mhw-tail}"
 ENGINE_PYTHON="${ENGINE_PYTHON:-$HOME/dev/d1f-env/.venv/bin/python}"  # pinned env for the engine
+BOARD_PYTHON="${BOARD_PYTHON:-$PROJECT_DIR/.venv/bin/python}"          # driver (board env)
+[ -x "$BOARD_PYTHON" ] || BOARD_PYTHON="$HOME/dev/climate_iastate/.venv/bin/python"
 LOOKBACK_DAYS="${LOOKBACK_DAYS:-60}"
 VM="${VM:-ubuntu@3.137.98.10}"
 VM_DIR="${VM_DIR:-/opt/iastate-ai/projects/mhw}"
@@ -44,12 +46,12 @@ VM_DIR="${VM_DIR:-/opt/iastate-ai/projects/mhw}"
 log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 
 log "=== heatwave live tail — $(date -u +%Y-%m-%d) ==="
-for p in "$TAIL_ROOT/ROOT.json" "$RELEASE/SEAL.json" "$RECORD_DIR/RECORD.json" "$ENGINE_PYTHON"; do
+for p in "$TAIL_ROOT/ROOT.json" "$RELEASE/records/SEAL.json" "$RECORD_DIR/RECORD.json" "$ENGINE_PYTHON" "$BOARD_PYTHON"; do
     [ -e "$p" ] || { log "ERROR: missing $p"; exit 2; }
 done
 
 set +e
-PYTHONPATH="$PROJECT_DIR/src" "$PROJECT_DIR/.venv/bin/python" -m mhw.tail run \
+PYTHONPATH="$PROJECT_DIR/src" "$BOARD_PYTHON" -m mhw.tail run \
     --root "$TAIL_ROOT" --release "$RELEASE" --record "$RECORD_DIR" --publish "$PUBLISH_DIR" \
     --lookback-days "$LOOKBACK_DAYS" --blank-rule record --python "$ENGINE_PYTHON"
 rc=$?
