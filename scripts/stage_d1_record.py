@@ -1,8 +1,9 @@
-"""Stage the board's heatwave record (vintage #7, D1) into a read-only folder the nightly never writes.
+"""Stage the board's heatwave record (vintage #8, D1F) into a read-only folder the nightly never writes.
 
-Copies the release files the board reads — region aggregates, coverage sidecars and the 540 annual
-state stores — from the sealed release into ``data/record/mhw-d1/`` (or ``MHW_RECORD_DIR``), checking
-every file's sha256 against the release manifest *before and after* the copy. Then:
+Copies the release files the board reads — region aggregates, coverage sidecars, the 540 annual
+state stores, the frozen climatology and the shared day-rule monthly product — from the sealed
+release into ``data/record/mhw-d1f/`` (or ``MHW_RECORD_DIR``), checking every file's sha256 against
+the release manifest *before and after* the copy, and the seal's sha256 against the registry. Then:
 
 * copies m4's frozen 2016 SEBS panel table (daily CSV + overlap CSV), verified against m4's checksum
   lists and the folder's top-level SHA256SUMS (b7b25fbe…);
@@ -35,15 +36,24 @@ from mhw import record  # noqa: E402
 DEFAULT_RELEASE = PROJECT_ROOT / "data" / "derived" / "releases" / record.RECORD_ID
 DEFAULT_PANEL = (Path.home() / "dev" / "acfr" / "projects" / "mhw-areafrac-properties" / "validation"
                  / "ice-gap-resolution" / "m4-2016-sebs-panel-table-20261012")
-MANIFEST_SHA256 = "329c0d1bd57a418c1a2a7f15774b4ff965ddcb7621133e47d7549b8fa8869714"
+MANIFEST_SHA256 = "32d702c8aa8ea0967598a1626e5cdf24ade10ae50a8dbb7eb4d30fdfd6727311"   # vintage #8 (D1F)
+SEAL_SHA256 = "0678cf73185b24fbf9e661f21ffdad2402d404f319bcaac8eee47b8b0fab6be6"
 PANEL_SUMS_SHA256 = "b7b25fbe9e6243965cda7b5b779224cfba98b073d08806b08f850aad6d380c4a"
 PANEL_FILES = ("sebs_2016_panel_daily.csv", "sebs_2016_panel_history_overlap.csv")
+# m4's 2016 SEBS panel table was built on vintage #7. Detection is identical in #8; only the SEBS
+# denominator differs (109 footprint cells removed, F = 0.00509), so its area fractions are #7-scale.
+PANEL_NOTE = ("m4 frozen table on vintage #7 (identical detection; SEBS area fractions are on the #7 "
+              "denominator, 0.5 % below the #8 scale)")
 
 # release payload prefix → staged subfolder
 STAGE_MAP = {
     "native/aggregates_region/": "aggregates_region/",
     "products/coverage_daily/": "coverage_daily/",
     "native/states_grid/": "states_grid/",
+    "native/climatology/": "climatology/",            # frozen θ90/μ: the live tail runs on these, never rebuilt
+    "products/monthly_dayrule/": "monthly_dayrule/",  # the shared day-rule monthly product (consistency check)
+    "inputs/masks/": "masks/",                        # region masks + weights: the live tail's engine inputs
+    "inputs/weights/": "weights/",
 }
 
 
@@ -165,13 +175,18 @@ def main(argv: list[str] | None = None) -> int:
     for p in sorted((dest / "risk").glob("risk_*.parquet")):
         sums.append((sha256(p), f"risk/{p.name}"))
 
+    seal_path = args.release / "records" / "SEAL.json"
+    if sha256(seal_path) != SEAL_SHA256:
+        raise SystemExit(f"REFUSE: {seal_path} is not the registered seal {SEAL_SHA256[:8]}…")
     ident = {
         "record_id": record.RECORD_ID,
         "vintage": record.VINTAGE_LABEL,
-        "seal_prefix": record.SEAL_PREFIX,
+        "predecessor_id": record.PREDECESSOR_ID,
+        "seal_sha256": SEAL_SHA256,
         "manifest_sha256": MANIFEST_SHA256,
         "certified_through": record.CERTIFIED_THROUGH.isoformat(),
         "panel2016_source_sums_sha256": PANEL_SUMS_SHA256,
+        "panel2016_note": PANEL_NOTE,
         "staged_release_files": len(pairs),
         "board_derived": ["risk/"],
         "staged_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

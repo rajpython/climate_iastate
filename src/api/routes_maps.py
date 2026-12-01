@@ -17,7 +17,7 @@ from mhw import record
 router = APIRouter()
 
 ROOT       = Path(__file__).parents[2]
-STATES_DIR = record.states_dir()   # the staged heatwave record (vintage #7, D1)
+STATES_DIR = record.states_dir()   # the staged sealed record (vintage #8, D1F); tail stores via mhw.record
 RAW_DIR    = ROOT / "data" / "raw"
 
 METRIC_UNITS = {
@@ -37,18 +37,9 @@ _zarr_cache: dict[str, dict] = {}
 
 
 def _find_zarr(region: str, query_date: date) -> Path | None:
-    """Return the zarr path whose date range covers query_date."""
-    for p in sorted(STATES_DIR.iterdir()):
-        m = _FILE_PATTERN.match(p.name)
-        if not m:
-            continue
-        if m.group(1) != region:
-            continue
-        z_start = date.fromisoformat(m.group(2))
-        z_end   = date.fromisoformat(m.group(3))
-        if z_start <= query_date <= z_end:
-            return p
-    return None
+    """The store covering query_date: a sealed store for certified days, the tail store after that."""
+    e = record.find_states_store(region, query_date)
+    return Path(e["path"]) if e else None
 
 
 def _load_zarr(path: Path) -> dict:

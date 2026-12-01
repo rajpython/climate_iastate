@@ -176,9 +176,29 @@ def load(root: str | None = None, history_map: str | None = None, require_map: b
     return p
 
 
+def tail_end() -> date | None:
+    """``MHW_D1_TAIL_END``: the last day an UNCERTIFIED live-tail run may process (board tail only).
+
+    The frozen tables are unchanged; only the end of the processing window moves. A tail end before the
+    certified end is refused (it would be a partial, not an extension). Output produced this way is never
+    certified: it is the board's provisional tail (``mhw.tail``), gated nightly against the sealed record."""
+    v = os.environ.get("MHW_D1_TAIL_END")
+    if not v:
+        return None
+    d = date.fromisoformat(v)
+    return d
+
+
 def check_window(p: Policy, start: date, end: date) -> None:
-    if start < p.start or end > p.end:
-        raise PolicyError(f"processing {start}..{end} outside the certified window {p.start}..{p.end}")
+    hi = p.end
+    t = tail_end()
+    if t is not None:
+        if t < p.end:
+            raise PolicyError(f"MHW_D1_TAIL_END={t} is before the certified end {p.end}")
+        hi = t
+    if start < p.start or end > hi:
+        note = "" if t is None else f" (tail end {t})"
+        raise PolicyError(f"processing {start}..{end} outside the certified window {p.start}..{p.end}{note}")
 
 
 @lru_cache(maxsize=64)

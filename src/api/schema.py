@@ -75,6 +75,10 @@ class DailyState(BaseModel):
     unknown_share:    float | None = None   # absent input + missing SST + unknown ice + missing θ90
     eligible:         bool | None = None    # unknown_share ≤ 0.25 (the board's day rule)
     coverage:         str | None = None     # board label, e.g. "Incomplete coverage", "Ice-covered …"
+    # Provenance. "sealed": the registered vintage (certified, citable). "tail": the live tail —
+    # uncertified, provisional, produced nightly by the same method; it may change and cannot be cited.
+    source:           str | None = None     # "sealed" | "tail"
+    flagged:          bool | None = None    # tail day flagged for review: not scored (metrics null)
 
 
 # ---------------------------------------------------------------------------

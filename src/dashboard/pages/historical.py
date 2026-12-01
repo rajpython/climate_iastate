@@ -1,4 +1,4 @@
-"""Page 2 — Historical Analysis (1982 – 31 Aug 2026, heatwave record vintage #7 / D1).
+"""Page 2 — Historical Analysis (1982 – today; sealed record vintage #8 / D1F to 31 Aug 2026 + live tail).
 
 Four panels in tabs:
   📊  Annual MHW Burden bar chart
@@ -43,7 +43,7 @@ from dashboard.components.bottom_ui import (
 )
 
 ROOT    = Path(__file__).parents[3]
-AGG_DIR = record.agg_dir()   # the staged heatwave record (vintage #7, D1)
+AGG_DIR = record.agg_dir()   # the staged sealed record (vintage #8, D1F); the tail joins in record.load_zone
 RAW_DIR = ROOT / "data" / "raw"
 
 # Region names + grouped dropdown labels are centralized in ts_event_metrics (ESR ecosystem
@@ -174,7 +174,9 @@ def render() -> None:
 
     region = st.sidebar.selectbox("Region", regions, format_func=region_menu_label, key="hist_region")
 
-    page_header("📊", "Historical MHW", f"1982 – {record.CERTIFIED_THROUGH_TEXT}",
+    _tt = record.tail_through()
+    _span_end = record.CERTIFIED_THROUGH_TEXT if _tt is None else _tt.strftime("%-d %B %Y")
+    page_header("📊", "Historical MHW", f"1982 – {_span_end}",
                 f"{_REGION_NAMES.get(region, region.upper())} ({region.upper()})",
                 caption=("Year-by-year marine-heatwave activity over the full record — annual "
                          "burden, an event explorer, metric distributions, and AO/PDO regimes."))
@@ -183,6 +185,8 @@ def render() -> None:
     if "agg" in _dates:
         _parts.append(f"📅 **Heatwave record certified through {_dates['agg'].strftime('%b %d, %Y')}** "
                       f"({record.VINTAGE_LABEL})")
+    if _tt is not None:
+        _parts.append(f"live tail through {_tt.strftime('%b %d, %Y')} (uncertified, provisional)")
     if "ao" in _dates:
         _parts.append(f"AO through {_dates['ao'].strftime('%b %d, %Y')}")
     if "pdo" in _dates:
@@ -688,6 +692,7 @@ def render() -> None:
             fig_ph.update_xaxes(tickmode="linear", dtick=2, row=2, col=1)
             mhw_plot(fig_ph, use_container_width=True)
 
-    footer("Data sources: NOAA OISST v2.1 (SST + sea ice), heatwave record vintage #7 (D1), certified "
-           f"1982 – {record.CERTIFIED_THROUGH_TEXT} · CPC Arctic Oscillation · PSL Pacific Decadal "
-           "Oscillation.", guide_url="/marine_heatwave_guide")
+    footer(f"Data sources: NOAA OISST v2.1 (SST + sea ice), heatwave record {record.VINTAGE_LABEL} "
+           f"<code>{record.RECORD_ID}</code>, certified 1982 – {record.CERTIFIED_THROUGH_TEXT}, plus the "
+           "uncertified live tail · CPC Arctic Oscillation · PSL Pacific Decadal Oscillation.",
+           guide_url="/marine_heatwave_guide")

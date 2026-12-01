@@ -10,11 +10,11 @@ Parquet columns (Ibar/Dbar/Cbar/Obar) follow Hobday-paper notation; the API
 exposes them as mean_intensity / mean_duration / cumul_intensity / onset_rate
 to keep the JSON contract snake_case.
 
-Source: the board's heatwave record, vintage #7 (D1), certified 1982-01-01 … 2026-08-31, joined to its
-coverage sidecar. Values are the record's own, except that a no-coverage day (unknown share > 0.25
-and nothing scorable) returns null metrics instead of 0; each day also carries its unknown share,
-eligibility (unknown share ≤ 0.25) and board label. Event detection skips ineligible days (they neither start,
-extend nor break an event).
+Source: the board's heatwave record, sealed vintage #8 (D1F), certified 1982-01-01 … 2026-08-31, joined to
+its coverage sidecar, followed by the live tail (uncertified, provisional; ``source = "tail"``). Values are
+the record's own, except that a no-coverage day (unknown share > 0.25 and nothing scorable) returns null
+metrics instead of 0; each day also carries its unknown share, eligibility (unknown share ≤ 0.25), board
+label and source. Event detection skips ineligible days (they neither start, extend nor break an event).
 """
 from __future__ import annotations
 
@@ -49,13 +49,23 @@ def _list_regions() -> list[str]:
     )
 
 
-@lru_cache(maxsize=16)
-def _load_zone_cached(region: str) -> pd.DataFrame | None:
-    # The record is static (certified to 2026-08-31; nightly updates paused), so cache per worker.
+def _tail_key() -> str:
+    """Cache key component: the published tail's identity, so a nightly tail update is picked up."""
+    m = record.tail_meta()
+    return "" if m is None else f"{m.get('through')}|{m.get('produced_at_utc')}"
+
+
+@lru_cache(maxsize=32)
+def _load_zone_keyed(region: str, tail_key: str) -> pd.DataFrame | None:
     df = record.load_zone(region)
     if df is not None:
         df["date"] = pd.to_datetime(df["date"]).dt.date
     return df
+
+
+def _load_zone_cached(region: str) -> pd.DataFrame | None:
+    # The sealed record is static; the tail changes nightly, so the cache is keyed by its identity.
+    return _load_zone_keyed(region, _tail_key())
 
 
 def _load_agg(region: str) -> pd.DataFrame:
@@ -157,11 +167,13 @@ def get_daily_states(
     start: date | None = Query(None, description="Start date YYYY-MM-DD"),
     end:   date | None = Query(None, description="End date YYYY-MM-DD"),
 ):
-    """Return daily aggregated MHW state metrics for a region (record vintage #7, D1).
+    """Return daily aggregated MHW state metrics for a region (sealed vintage #8, D1F, plus live tail).
 
     A day with ``eligible = false`` (unknown share above 0.25) is incomplete coverage. Where
     nothing in the zone could be scored on such a day, every metric is null (the record's 0 there
     is not an observed zero); otherwise the record's published value is returned with the flag.
+    ``source`` says whether the day is from the sealed record or the uncertified live tail; a tail
+    day ``flagged`` for review carries null metrics.
     """
     df = _load_agg(region_id)
     if start:
@@ -186,6 +198,8 @@ def get_daily_states(
             unknown_share=round(float(r["unknown_share"]), 4),
             eligible=bool(r["eligible"]),
             coverage=str(r["label"]),
+            source=str(r["source"]) if "source" in df else record.SOURCE_SEALED,
+            flagged=bool(r["flagged"]) if "flagged" in df else False,
         )
         for _, r in df.iterrows()
     ]

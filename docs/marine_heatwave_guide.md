@@ -11,13 +11,31 @@ For platform orientation — what the dashboard is and how it is organised — s
 Guide**. For the Bering Sea bottom-state indicators (cold pool, bottom temperature, model
 validation, catch–environment relationships) see the **Bering Sea Bottom-State Guide**.
 
-## The heatwave record: vintage #7 (D1)
+## The heatwave record
 
-**What the board shows.** The heatwave pages and the `/v1` API read the sealed record **vintage #7 (D1)**
-(`mhw-hobday-consecutive-20261009-icegap-d1`), certified from 1 January 1982 to **31 August 2026**. It
-replaces vintage #6. The event rules are unchanged: five-day qualification and joins of at most two days.
+**What the board shows.** The heatwave pages and the `/v1` API read the sealed record **vintage #8 (D1F)**
+(`mhw-hobday-consecutive-20261103-icegap-d1f`; manifest `32d702c8…`, seal `0678cf73…`), certified from
+1 January 1982 to **31 August 2026**, followed by a **live tail** from 1 September 2026 onward. The event rules
+are unchanged throughout: five-day qualification and joins of at most two days.
 
-**What D1 changed.**
+**The live tail (uncertified).** Days after 31 August 2026 are produced every night by the same frozen code,
+footprint, exclusions, thresholds and ice rules as vintage #8, from NOAA's per-day OISST files (final files
+where published, preliminary files otherwise; a preliminary day is replaced when its final file appears). The
+tail is **not a registered vintage**: it is provisional, it may change from one night to the next, and it
+cannot be cited. On every chart the tail is shaded amber and separated from the sealed record by a dotted
+seam at 31 August 2026. Each night the tail run also recomputes the whole record and must reproduce vintage #8
+exactly, except for events that were still running on 31 August: those last days may be revised and are then
+marked *revised* on the board, with the sealed value kept beside them. If any check fails, no tail is
+published and the board shows the sealed record alone.
+
+**What vintage #8 (D1F) changed from #7.** 109 cells that OISST v2.1 never observes (they lie outside the
+product's ocean footprint) left each zone's fixed denominator. Detection is identical to vintage #7, so
+heatwave area rises by a small constant per zone — SEBS +0.5 %, NBS +0.4 %, WGOA +1.6 %, EGOA +6.3 %, AI East
++0.2 %, Chukchi +1.5 %, Beaufort +0.6 %; the western and central Aleutians are unchanged. The 142 ice-reliability
+exclusions are unchanged.
+
+**What vintage #7 (D1) changed from #6.**
+
 - **Ice-outage days are no longer filled.** NOAA's OISST v2.1 omits its sea-ice field on 171 days (for
   example April–June 2016 and January–February 2017). Vintage #6 filled ice on those days from the days
   either side. D1 does not. A cell without an ice observation on an outage day is *unknown*, unless SST is present and no ice above 15 % is
@@ -43,9 +61,10 @@ regional intervals and the global outage days.
   more in a row, is incomplete and shown as missing, never as zero. Annual figures, distributions,
   regimes and risk percentiles also use eligible days only.
 
-**Why the record stops at 31 August 2026.** D1 is certified to that date and its code refuses later
-dates. No daily rule has been validated for new days, so daily heatwave updates are **paused**. The
-OISST source files keep being collected. Updates resume when a validated daily extension is adopted.
+**Why the sealed record stops at 31 August 2026, and what comes after.** Vintage #8 is certified to that date;
+the research papers built on it use the same end. Later days are the live tail described above: the same
+method applied nightly to the new OISST files, published only when the run reproduces the sealed record,
+and labelled provisional. A registered extension (a new vintage) is a separate, later step.
 
 **The 2016 southeast Bering spring.** The Historical page (SEBS, 2016) carries a separate evidence panel
 for the outage of 18 April – 30 June 2016. It shows the observed + externally corroborated area as a
@@ -134,7 +153,7 @@ The full record, in four panels:
 
 All data comes from NOAA sources. SST and sea ice are fetched from the same OISST dataset via ERDDAP — cells with ice concentration above 15% are masked out of the MHW analysis. AO is retained from \~1950 and PDO from 1854 so the Regime Analysis tab covers both phases (PDO has been in a sustained negative phase since 2020, so the full record is essential for seeing PDO+ regimes).
 
-The heatwave record is paused at 31 August 2026 (see *The heatwave record: vintage #7 (D1)* above). The production job still collects the new OISST source files each day at 14:00 UTC, but no heatwave states are computed from them until a validated daily extension is adopted.
+The sealed heatwave record ends at 31 August 2026 (see *The heatwave record* above); the days after it are the live, uncertified tail, recomputed nightly from NOAA's per-day OISST files and published only when the run reproduces the sealed record.
 
 ---
 
@@ -175,7 +194,7 @@ All responses are JSON with snake_case field names. The regional aggregate field
 ## Frequently Asked Questions
 
 **How often is the data updated?**
-The heatwave record is currently paused at 31 August 2026, the end of the certified vintage #7 (D1). Daily updates resume when a validated daily extension is adopted; the OISST source files are still collected every day.
+The sealed record (vintage #8) is certified to 31 August 2026 and never changes. The live tail after it is recomputed every night: NOAA publishes a preliminary OISST file about a day after each date and the final file about two weeks later, so the tail's last fortnight is preliminary and may be revised. Tail days are provisional and cannot be cited.
 
 **What does "area fraction" mean?**
 The percentage of ocean grid cells in a region that are currently experiencing a confirmed MHW. An area fraction of 0.25 means 25% of the region is in active heatwave.

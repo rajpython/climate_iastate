@@ -110,8 +110,10 @@ def render() -> None:
     region = st.sidebar.selectbox("Region", regions, format_func=region_menu_label, key="op_region")
     page_header("🌊", "Operational MHW", f"Latest marine-heatwave state, {as_of_text()}",
                 f"{_REGION_NAMES.get(region, region.upper())} ({region.upper()})",
-                caption=("The most recent certified marine-heatwave state for the selected region — "
-                         "the map, event metrics, AO/PDO context, and a composite risk score."))
+                caption=("The most recent marine-heatwave state for the selected region — the sealed "
+                         f"record ({record.VINTAGE_LABEL}) and, after {record.CERTIFIED_THROUGH_TEXT}, the "
+                         "uncertified live tail — the map, event metrics, AO/PDO context, and a composite "
+                         "risk score."))
     render_mhw_revision_note(region)
 
     # ---------------------------------------------------------------------------
@@ -417,7 +419,8 @@ def render() -> None:
         else:
             min_d = risk_df["date"].dt.date.min()
             max_d = risk_df["date"].dt.date.max()
-            sel_date = st.date_input(f"Reference date (record certified to {record.CERTIFIED_THROUGH_TEXT})",
+            sel_date = st.date_input(f"Reference date (sealed record to {record.CERTIFIED_THROUGH_TEXT}; "
+                                     "later days are the live tail)",
                                      value=max_d,
                                      min_value=min_d, max_value=max_d,
                                      key="risk_date")
@@ -469,6 +472,7 @@ def render() -> None:
                     st.plotly_chart(_make_sparkline(risk_df, agg_df, n_days=30),
                                     use_container_width=True, key="risk_sparkline")
 
-    footer("Data sources: NOAA OISST v2.1 (SST + sea ice), heatwave record vintage #7 (D1), certified "
-           f"1982 – {record.CERTIFIED_THROUGH_TEXT} · CPC Arctic Oscillation · PSL Pacific Decadal "
-           "Oscillation.", guide_url="/marine_heatwave_guide")
+    footer(f"Data sources: NOAA OISST v2.1 (SST + sea ice), heatwave record {record.VINTAGE_LABEL} "
+           f"<code>{record.RECORD_ID}</code>, certified 1982 – {record.CERTIFIED_THROUGH_TEXT}, plus the "
+           "uncertified live tail · CPC Arctic Oscillation · PSL Pacific Decadal Oscillation.",
+           guide_url="/marine_heatwave_guide")

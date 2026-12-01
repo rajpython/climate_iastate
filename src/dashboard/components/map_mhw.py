@@ -8,7 +8,6 @@ Run:
 """
 from __future__ import annotations
 
-import re
 import warnings
 from pathlib import Path
 
@@ -24,7 +23,7 @@ from mhw import record
 # Paths (resolve from this file's location up to project root)
 # ---------------------------------------------------------------------------
 ROOT       = Path(__file__).parents[3]
-STATES_DIR = record.states_dir()   # the staged heatwave record (vintage #7, D1)
+STATES_DIR = record.states_dir()   # the staged sealed record (vintage #8, D1F); tail stores via mhw.record
 
 # ---------------------------------------------------------------------------
 # Metric definitions  {key: (label, colorscale, vmin, vmax, fmt)}
@@ -42,15 +41,9 @@ METRICS = {
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Scanning available state files …", ttl=3600)
 def find_available_states() -> list[dict]:
-    """Return list of dicts {region, start, end, path_str} from zarr filenames."""
-    pattern = re.compile(r"states_(\w+)_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.zarr$")
-    results = []
-    for p in sorted(STATES_DIR.iterdir()):
-        m = pattern.match(p.name)
-        if m:
-            results.append({"region": m.group(1), "start": m.group(2),
-                             "end": m.group(3), "path": str(p)})
-    return results
+    """Return list of dicts {region, start, end, path, source} — sealed stores for certified days and
+    the live-tail store(s) for later days (``mhw.record.list_states_stores``)."""
+    return record.list_states_stores()
 
 
 @st.cache_data(show_spinner="Loading state arrays …", ttl=3600)

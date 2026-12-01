@@ -1,5 +1,6 @@
-"""Heatwave-record display layer for the MHW pages: vintage #7 (D1) banner, coverage-aware loaders,
-the unknown-share band / hatching / ice band on area charts, and the 2016 SEBS panel.
+"""Heatwave-record display layer for the MHW pages: the vintage #8 (D1F) + live-tail banner,
+coverage-aware loaders, the unknown-share band / hatching / ice band on area charts, the tail
+shading, and the 2016 SEBS panel.
 
 The rule itself lives in :mod:`mhw.record` (pure, tested); this module only draws it.
 """
@@ -15,6 +16,8 @@ from mhw import record
 
 UNKNOWN_FILL = "rgba(120,128,140,0.30)"
 ICE_FILL = "rgba(120,180,230,0.35)"
+TAIL_FILL = "rgba(245,166,35,0.10)"      # amber wash behind live-tail days
+TAIL_LINE = "#b26a00"
 HATCH_COLOR = "#5f6b7a"
 _PLOTLY_DATE = "%b %d, %Y"
 
@@ -22,11 +25,22 @@ _PLOTLY_DATE = "%b %d, %Y"
 # ---------------------------------------------------------------------------
 # Banner + loaders
 # ---------------------------------------------------------------------------
+@st.cache_data(show_spinner=False, ttl=600)
+def tail_through():
+    """Last day of the published live tail (None when there is no usable tail). Cached 10 min."""
+    return record.tail_through()
+
+
 def render_record_banner() -> None:
-    """The record banner carried on every heatwave page."""
-    callout(f"<b>{record.BANNER_TEXT}</b> Days where more than 25&nbsp;% of the zone could not be "
-            "assessed are hatched and never shown as zero; the grey band is the unassessed share. "
-            "<a href='/marine_heatwave_guide#the-heatwave-record-vintage-7-d1' target='_self'>"
+    """The record banner carried on every heatwave page: sealed vintage, tail status, vintage id."""
+    tt = tail_through()
+    tail_note = ("" if tt is None else
+                 " Tail days are shaded amber on every chart; a day flagged for review is hatched, never zero.")
+    callout(f"<b>{record.banner_text(tt)}</b> Days where more than 25&nbsp;% of the zone could not be "
+            "assessed are hatched and never shown as zero; the grey band is the unassessed share."
+            f"{tail_note} Record id <code>{record.RECORD_ID}</code> (manifest {record.MANIFEST_PREFIX}…, "
+            f"seal {record.SEAL_PREFIX}…). "
+            "<a href='/marine_heatwave_guide#the-heatwave-record' target='_self'>"
             "What changed</a>.", icon="📌", tint=BLUE)
 
 
@@ -47,19 +61,59 @@ def zone_floor(zone: str) -> float:
 
 
 def as_of_text() -> str:
-    return f"as of {record.CERTIFIED_THROUGH_TEXT}"
+    """'as of <latest day>': the tail's last day when a tail is published, else the certified end."""
+    tt = tail_through()
+    if tt is None:
+        return f"as of {record.CERTIFIED_THROUGH_TEXT}"
+    return f"as of {tt.strftime('%-d %B %Y')} (live tail, provisional)"
+
+
+def add_tail_shading(fig: go.Figure, days: pd.DataFrame, *, row: int | None = None,
+                     col: int | None = None) -> None:
+    """Amber wash over the live-tail days of a chart (``source == tail``), with a dashed line at the
+    certified end. No-op when the frame has no tail days."""
+    if "source" not in days or not (days["source"] == record.SOURCE_TAIL).any():
+        return
+    tail = days[days["source"] == record.SOURCE_TAIL]
+    x0 = pd.Timestamp(record.CERTIFIED_THROUGH) + pd.Timedelta(hours=12)
+    x1 = tail["date"].max() + pd.Timedelta(hours=12)
+    kw = {} if row is None else {"row": row, "col": col or 1}
+    fig.add_vrect(x0=x0, x1=x1, fillcolor=TAIL_FILL, line_width=0, layer="below",
+                  annotation_text="live tail (uncertified)", annotation_position="top left",
+                  annotation_font={"size": 10, "color": TAIL_LINE}, **kw)
+    fig.add_vline(x=x0, line={"color": TAIL_LINE, "width": 1, "dash": "dot"}, **kw)
 
 
 # ---------------------------------------------------------------------------
 # Chart layers
 # ---------------------------------------------------------------------------
+def _source_text(days: pd.DataFrame) -> np.ndarray:
+    """Provenance line per day: sealed / revised / live tail, for the tooltip."""
+    src = days["source"].to_numpy() if "source" in days else np.full(len(days), record.SOURCE_SEALED)
+    rev = days["revised"].to_numpy(bool) if "revised" in days else np.zeros(len(days), bool)
+    sealed_af = days["sealed_area_frac"].to_numpy(float) if "sealed_area_frac" in days else np.full(len(days), np.nan)
+    out = np.empty(len(days), dtype=object)
+    for i in range(len(days)):
+        if src[i] == record.SOURCE_TAIL:
+            out[i] = "Live tail — uncertified, provisional"
+        elif rev[i]:
+            out[i] = f"Sealed record, REVISED by the tail run (sealed value {sealed_af[i]:.1%})"
+        else:
+            out[i] = f"Sealed record ({record.VINTAGE_LABEL})"
+    return out
+
+
 def _customdata(days: pd.DataFrame) -> np.ndarray:
+    inferred = (days["share_inferred_open"].to_numpy(float) if "share_inferred_open" in days
+                else np.zeros(len(days)))
     return np.column_stack([
         days["label"].to_numpy(),
         days["unknown_share"].to_numpy(float),
         days["share_unknown_run_or_regional"].to_numpy(float),
         days["share_unknown_outage"].to_numpy(float),
         days["share_observed_masked_ice"].to_numpy(float),
+        inferred,
+        _source_text(days),
     ])
 
 
@@ -68,7 +122,9 @@ AREA_HOVER = (
     "Heatwave area: %{y:.1%}<br>"
     "Unknown share: %{customdata[1]:.1%} "
     "(ice unknown — run/regional %{customdata[2]:.1%}, outage %{customdata[3]:.1%})<br>"
-    "Observed ice: %{customdata[4]:.1%}<extra></extra>"
+    "Observed ice: %{customdata[4]:.1%}<br>"
+    "Ice field blank; treated as open water (the record's rule): %{customdata[5]:.1%}<br>"
+    "<i>%{customdata[6]}</i><extra></extra>"
 )
 
 
@@ -99,6 +155,14 @@ def add_area_with_coverage(fig: go.Figure, days: pd.DataFrame, *, row: int | Non
         line={"color": color, "width": 1.6}, fill="tozeroy" if fill else None, fillcolor=fill,
         customdata=_customdata(days), hovertemplate=AREA_HOVER, name="Heatwave area",
         showlegend=False), **rc)
+    if "revised" in days and days["revised"].any():
+        rev = days[days["revised"]]
+        fig.add_trace(go.Scatter(
+            x=rev["date"], y=rev["area_plot"], mode="markers",
+            marker={"symbol": "diamond-open", "size": 8, "color": TAIL_LINE, "line": {"width": 1.5}},
+            customdata=_customdata(rev), hovertemplate=AREA_HOVER, name="Revised by the tail run",
+            showlegend=False), **rc)
+    add_tail_shading(fig, days, row=row, col=col)
     fig.update_layout(barmode="overlay", bargap=0)
 
 
@@ -113,6 +177,9 @@ def coverage_legend_html() -> str:
         + sw.format(bg=ICE_FILL, extra="") + "observed ice (a real zero)"
         + sw.format(bg="repeating-linear-gradient(45deg,#5f6b7a 0 2px,transparent 2px 5px)",
                     extra="") + "incomplete coverage (> 25 % unknown); a gap = no coverage"
+        + (sw.format(bg=TAIL_FILL, extra=f"border:1px dotted {TAIL_LINE};")
+           + "live tail after 31 Aug 2026 (uncertified, provisional); ◇ a late-August day revised by the tail run"
+           if tail_through() is not None else "")
         + "</div>")
 
 

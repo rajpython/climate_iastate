@@ -1,9 +1,18 @@
-"""The board's heatwave record: vintage #7 (D1) — paths, identity and the display rule.
+"""The board's heatwave record: vintage #8 (D1F) plus the live tail — paths, identity, display rule.
 
-The board reads the sealed release ``mhw-hobday-consecutive-20261009-icegap-d1`` from a staged,
-read-only folder (``data/record/mhw-d1/``, overridable with ``MHW_RECORD_DIR``) that the nightly job
-never writes. Staging (``scripts/stage_d1_record.py``) copies the named release files there and
-verifies every byte against the release manifest; nothing in this module writes into it.
+Two sources, one date one value (lofra-admin condition 2, 29 Nov 2026):
+
+* **The sealed record.** The board reads the sealed release ``mhw-hobday-consecutive-20261103-icegap-d1f``
+  (vintage #8, certified 1982-01-01 … 2026-08-31) from a staged, read-only folder
+  (``data/record/mhw-d1f/``, overridable with ``MHW_RECORD_DIR``) that the nightly job never writes.
+  Staging (``scripts/stage_d1_record.py``) copies the named release files there and verifies every
+  byte against the release manifest. Every certified day shows the sealed value, always.
+* **The live tail.** Days after the certified end come from ``data/record/mhw-tail/`` (``MHW_TAIL_DIR``),
+  written nightly by ``mhw.tail`` with the same frozen code and policy. The tail is uncertified and
+  provisional: it is not a registered vintage, it may change, and it cannot be cited. Where the tail
+  run revises a certified day (record-edge events that continue past 31 August), the sealed value
+  stays on the chart and the revision is available beside it (``edge_revisions``). Zone-days the
+  tail flagged (``tail_flags.csv``) are shown as not scored, never as zero.
 
 The display rule (board plan 4bfbdf02 + addenda 01–03; ADDENDUM-02 8dfb518a for months):
 
@@ -30,17 +39,29 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # ---------------------------------------------------------------------------
 # Identity
 # ---------------------------------------------------------------------------
-RECORD_ID = "mhw-hobday-consecutive-20261009-icegap-d1"
-VINTAGE_LABEL = "vintage #7 (D1)"
-SEAL_PREFIX = "bf588433"
-MANIFEST_PREFIX = "329c0d1b"
+RECORD_ID = "mhw-hobday-consecutive-20261103-icegap-d1f"
+VINTAGE_LABEL = "vintage #8 (D1F)"
+VINTAGE_NUMBER = 8
+SEAL_PREFIX = "0678cf73"
+MANIFEST_PREFIX = "32d702c8"
+PREDECESSOR_ID = "mhw-hobday-consecutive-20261009-icegap-d1"   # vintage #7, superseded for analysis
 CERTIFIED_THROUGH = date(2026, 8, 31)
 CERTIFIED_THROUGH_TEXT = "31 August 2026"
 
-BANNER_TEXT = (
-    f"Heatwave record: {VINTAGE_LABEL}, certified to {CERTIFIED_THROUGH_TEXT}. "
-    "Daily updates are paused until a validated daily extension is adopted."
-)
+TAIL_LABEL = "live tail (uncertified, provisional)"
+
+
+def banner_text(tail_through: date | None) -> str:
+    """The record banner carried on every heatwave page: sealed record + tail status."""
+    head = f"Heatwave record: {VINTAGE_LABEL}, certified to {CERTIFIED_THROUGH_TEXT}."
+    if tail_through is None:
+        return head + " No live tail is available: the record ends at the certified date."
+    return (head + f" Days after that, through {tail_through.strftime('%-d %B %Y')}, are a live tail: "
+            "produced nightly by the same method, uncertified and provisional; they may change and "
+            "cannot be cited.")
+
+
+BANNER_TEXT = banner_text(None)   # static fallback; pages call banner_text(tail_through())
 
 # ---------------------------------------------------------------------------
 # Rule constants
@@ -53,6 +74,8 @@ FLOOR_TOL = 1e-9              # U above the zone floor by more than this = "cove
 
 UNKNOWN_PARTS = ("share_absent_input", "share_missing_sst", "share_unknown_ice",
                  "share_missing_threshold")
+# Scorable cells whose raw ice value was blank and is read as open water (frozen truth-table codes 5 and 6).
+INFERRED_OPEN_PARTS = ("share_history_open_scorable", "share_ordinary_open_scorable")
 
 # Day labels (board wording; mini-boardpaz-1013 + addendum 02)
 LABEL_NO_INPUT = "No input"
@@ -61,15 +84,46 @@ LABEL_DETECTED = "Heatwave detected"
 LABEL_ICE = "Ice-covered (zero heatwave area)"
 LABEL_NONE_ASSESSED = "None detected in the assessed area"
 LABEL_NONE = "No heatwave detected"
+LABEL_FLAGGED = "Not scored: flagged for review"
+
+SOURCE_SEALED = "sealed"
+SOURCE_TAIL = "tail"
 
 
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
 def record_dir() -> Path:
-    """Root of the staged record (``MHW_RECORD_DIR`` or ``data/record/mhw-d1``)."""
+    """Root of the staged sealed record (``MHW_RECORD_DIR`` or ``data/record/mhw-d1f``)."""
     env = os.environ.get("MHW_RECORD_DIR")
-    return Path(env) if env else PROJECT_ROOT / "data" / "record" / "mhw-d1"
+    return Path(env) if env else PROJECT_ROOT / "data" / "record" / "mhw-d1f"
+
+
+def tail_dir() -> Path:
+    """Root of the live tail (``MHW_TAIL_DIR`` or ``data/record/mhw-tail``), written only by ``mhw.tail``."""
+    env = os.environ.get("MHW_TAIL_DIR")
+    return Path(env) if env else PROJECT_ROOT / "data" / "record" / "mhw-tail"
+
+
+def tail_meta() -> dict | None:
+    """``TAIL.json`` of a published tail, or None when no usable tail exists (missing, or not ``ok``)."""
+    p = tail_dir() / "TAIL.json"
+    if not p.exists():
+        return None
+    try:
+        import json
+        m = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+    if m.get("status") != "ok" or m.get("record_id") != RECORD_ID:
+        return None
+    return m
+
+
+def tail_through() -> date | None:
+    """Last day of the published tail, or None."""
+    m = tail_meta()
+    return date.fromisoformat(m["through"]) if m else None
 
 
 def agg_dir() -> Path:
@@ -133,7 +187,13 @@ def classify_days(agg: pd.DataFrame, cov: pd.DataFrame) -> pd.DataFrame:
     c["date"] = pd.to_datetime(c["date"])
     keep = ["date", *UNKNOWN_PARTS, "share_observed_masked_ice", "share_scorable",
             "share_unknown_run_or_regional", "share_unknown_outage", "status"]
+    # Blank ice read as open water (the record's disclosed inference): shown in the tooltip when present.
+    for col in INFERRED_OPEN_PARTS:
+        if col not in c:
+            c[col] = 0.0
+    keep += list(INFERRED_OPEN_PARTS)
     df = a.merge(c[keep], on="date", how="left", validate="one_to_one")
+    df["share_inferred_open"] = sum(df[col].astype(float) for col in INFERRED_OPEN_PARTS)
     if df["status"].isna().any():
         missing = df.loc[df["status"].isna(), "date"].dt.date.tolist()[:5]
         raise ValueError(f"coverage sidecar lacks dates present in the aggregate, e.g. {missing}")
@@ -161,12 +221,150 @@ def classify_days(agg: pd.DataFrame, cov: pd.DataFrame) -> pd.DataFrame:
     return df.sort_values("date").reset_index(drop=True)
 
 
-def load_zone(zone: str) -> pd.DataFrame | None:
-    """Load a zone's aggregate + coverage sidecar from the staged record and classify every day."""
+def load_sealed(zone: str) -> pd.DataFrame | None:
+    """The sealed record only: a zone's aggregate + coverage sidecar, every certified day classified."""
     ap, cp = agg_path(zone), coverage_path(zone)
     if not ap.exists() or not cp.exists():
         return None
-    return classify_days(pd.read_parquet(ap), pd.read_csv(cp))
+    df = classify_days(pd.read_parquet(ap), pd.read_csv(cp))
+    df = df[df["date"].dt.date <= CERTIFIED_THROUGH].reset_index(drop=True)
+    df["source"] = SOURCE_SEALED
+    df["flagged"] = False
+    return df
+
+
+def tail_flags(zone: str | None = None) -> pd.DataFrame:
+    """Zone-days the tail job flagged as not scored (``tail_flags.csv``: zone, date, reason)."""
+    p = tail_dir() / "tail_flags.csv"
+    if tail_meta() is None or not p.exists():
+        return pd.DataFrame(columns=["zone", "date", "reason"])
+    f = pd.read_csv(p)
+    f["date"] = pd.to_datetime(f["date"])
+    return f if zone is None else f[f["zone"] == zone].reset_index(drop=True)
+
+
+def edge_revisions(zone: str | None = None) -> pd.DataFrame:
+    """Certified days whose tail value differs from the sealed value (``edge_revisions.csv``).
+
+    Columns: zone, date, column, sealed, tail, cause. The sealed value is what the board shows; these
+    are offered beside it, marked provisional (admin condition 2)."""
+    p = tail_dir() / "edge_revisions.csv"
+    if tail_meta() is None or not p.exists():
+        return pd.DataFrame(columns=["zone", "date", "column", "sealed", "tail", "cause"])
+    r = pd.read_csv(p)
+    r["date"] = pd.to_datetime(r["date"])
+    return r if zone is None else r[r["zone"] == zone].reset_index(drop=True)
+
+
+def _load_tail_run(zone: str) -> pd.DataFrame | None:
+    """The tail run's own classified days (every date it holds), flags applied; None without a usable tail."""
+    if tail_meta() is None:
+        return None
+    ap = tail_dir() / "aggregates_region" / f"region_daily_{zone}.parquet"
+    cp = tail_dir() / "coverage_daily" / f"coverage_daily_{zone}.csv"
+    if not ap.exists() or not cp.exists():
+        return None
+    df = classify_days(pd.read_parquet(ap), pd.read_csv(cp))
+    flags = tail_flags(zone)
+    df["flagged"] = df["date"].isin(flags["date"])
+    if df["flagged"].any():
+        # A flagged zone-day is not scored: never a zero, drawn as a hatched gap.
+        f = df["flagged"]
+        df.loc[f, ["eligible", "ice_covered", "coverage_reduced"]] = False
+        df.loc[f, ["hatched", "gap"]] = True
+        df.loc[f, "area_plot"] = np.nan
+        df.loc[f, "label"] = LABEL_FLAGGED
+    return df
+
+
+def load_tail(zone: str) -> pd.DataFrame | None:
+    """The live tail only: days AFTER the certified end, classified, flags applied, ``source = tail``."""
+    df = _load_tail_run(zone)
+    if df is None:
+        return None
+    df = df[df["date"].dt.date > CERTIFIED_THROUGH].reset_index(drop=True)
+    df["source"] = SOURCE_TAIL
+    return df
+
+
+def load_zone(zone: str) -> pd.DataFrame | None:
+    """Sealed record + live tail for one zone, classified, one row per date.
+
+    Every day ≤ ``CERTIFIED_THROUGH`` is the sealed value (``source = sealed``) — except the record-edge
+    days listed in ``edge_revisions.csv``: there the board shows the tail run's revised value, marked
+    ``revised = True`` with the sealed area kept in ``sealed_area_frac`` (Col. Raj's ruling of 1 Dec 2026:
+    the sealed vintage is never changed; the board may show the revision, marked). Later days are the
+    tail (``source = tail``). ``attrs``: ``floor`` (sealed), ``tail_through`` (date or None)."""
+    sealed = load_sealed(zone)
+    if sealed is None:
+        return None
+    sealed["revised"] = False
+    sealed["sealed_area_frac"] = sealed["area_frac"].astype(float)
+    run = _load_tail_run(zone)
+    if run is None or run.empty:
+        sealed.attrs["tail_through"] = None
+        return sealed
+    floor = sealed.attrs.get("floor", float("nan"))
+
+    rev_dates = set(edge_revisions(zone)["date"].dt.normalize())
+    if rev_dates:
+        rev = run[run["date"].isin(rev_dates) & (run["date"].dt.date <= CERTIFIED_THROUGH)].copy()
+        if not rev.empty:
+            rev["source"] = SOURCE_SEALED
+            rev["revised"] = True
+            old = sealed.set_index("date")["sealed_area_frac"]
+            rev["sealed_area_frac"] = rev["date"].map(old).to_numpy(float)
+            sealed = pd.concat([sealed[~sealed["date"].isin(rev["date"])], rev], ignore_index=True)
+
+    tail = run[run["date"].dt.date > CERTIFIED_THROUGH].copy()
+    tail["source"] = SOURCE_TAIL
+    tail["revised"] = False
+    tail["sealed_area_frac"] = np.nan
+    out = pd.concat([sealed, tail], ignore_index=True).sort_values("date").reset_index(drop=True)
+    if out["date"].duplicated().any():
+        raise ValueError(f"{zone}: duplicate dates after joining sealed record and tail")
+    out.attrs["floor"] = floor
+    out.attrs["tail_through"] = tail["date"].max().date() if not tail.empty else None
+    return out
+
+
+# ---------------------------------------------------------------------------
+# State stores (maps): sealed stores for certified days, tail stores for later days
+# ---------------------------------------------------------------------------
+_STORE_RE = r"states_(\w+)_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.zarr$"
+
+
+def list_states_stores() -> list[dict]:
+    """Every readable store: {region, start, end, path, source}. Sealed stores cover their full range;
+    a tail store is listed only for its days after the certified end, so a date maps to one store."""
+    import re
+    pat = re.compile(_STORE_RE)
+    out: list[dict] = []
+    d = states_dir()
+    if d.exists():
+        for p in sorted(d.iterdir()):
+            m = pat.match(p.name)
+            if m:
+                out.append({"region": m.group(1), "start": m.group(2), "end": m.group(3),
+                            "path": str(p), "source": SOURCE_SEALED})
+    td = tail_dir() / "states_grid"
+    if tail_meta() is not None and td.exists():
+        lo = (CERTIFIED_THROUGH + pd.Timedelta(days=1)).isoformat()
+        for p in sorted(td.iterdir()):
+            m = pat.match(p.name)
+            if m and m.group(3) > CERTIFIED_THROUGH.isoformat():
+                out.append({"region": m.group(1), "start": max(m.group(2), lo), "end": m.group(3),
+                            "path": str(p), "source": SOURCE_TAIL})
+    return out
+
+
+def find_states_store(zone: str, day: date) -> dict | None:
+    """The store (see ``list_states_stores``) holding ``day`` for ``zone``, or None."""
+    s = day.isoformat()
+    for e in list_states_stores():
+        if e["region"] == zone and e["start"] <= s <= e["end"]:
+            return e
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -185,11 +383,13 @@ def monthly_summary(days: pd.DataFrame, area_thresh: float) -> pd.DataFrame:
 
     Columns: ``month`` (period), ``n_days``, ``n_eligible``, ``n_rejected``, ``max_consec_rejected``,
     ``missing``, ``area_mean``, ``event_days``, ``max_area_frac``, ``max_Ibar``, ``max_Dbar``,
-    ``has_reduced_zero`` (a kept zero month with an eligible day above the floor).
-    Missing months carry NaN values (never 0).
+    ``has_reduced_zero`` (a kept zero month with an eligible day above the floor), ``provisional``
+    (any day of the month comes from the live tail) and ``complete`` (the month's calendar is fully
+    present). Missing months carry NaN values (never 0).
     """
     d = days.copy()
     d["month"] = d["date"].dt.to_period("M")
+    src = d["source"] if "source" in d else pd.Series(SOURCE_SEALED, index=d.index)
     rows = []
     for m, g in d.groupby("month", sort=True):
         rej = ~g["eligible"].to_numpy()
@@ -208,6 +408,8 @@ def monthly_summary(days: pd.DataFrame, area_thresh: float) -> pd.DataFrame:
             "max_Ibar": nan if missing else float(e["Ibar"].max()),
             "max_Dbar": nan if missing else float(e["Dbar"].max()),
             "has_reduced_zero": (not missing) and area_mean == 0 and bool(e["coverage_reduced"].any()),
+            "provisional": bool((src.loc[g.index] == SOURCE_TAIL).any()),
+            "complete": len(g) == m.days_in_month,
         })
     return pd.DataFrame(rows)
 

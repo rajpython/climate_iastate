@@ -25,6 +25,7 @@ from api.routes_landings import router as landings_router
 from api.routes_oceanhealth import router as oceanhealth_router
 from api.routes_indices import router as indices_router
 from api.routes_maps import router as maps_router
+from api.routes_record import router as record_router
 from api.routes_states import router as states_router
 
 ROOT = Path(__file__).parents[2]
@@ -69,6 +70,7 @@ app.add_middleware(
 # Routers — all data endpoints are mounted under /v1
 # ---------------------------------------------------------------------------
 app.include_router(states_router,   prefix="/v1", tags=["Regions"])
+app.include_router(record_router,   prefix="/v1", tags=["Record"])
 app.include_router(maps_router,     prefix="/v1", tags=["Maps"])
 app.include_router(indices_router,  prefix="/v1", tags=["Indices"])
 app.include_router(coldpool_router, prefix="/v1", tags=["Cold Pool"])

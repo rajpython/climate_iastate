@@ -1,7 +1,7 @@
-"""Record banner + data-revision note for the marine-heatwave pages (vintage #7, D1).
+"""Record banner + data-revision note for the marine-heatwave pages (vintage #8, D1F + live tail).
 
-Every heatwave page carries the record banner; the zones D1 moved most also get a short note on
-what changed. Shown on the Operational and Historical MHW pages.
+Every heatwave page carries the record banner; the zones the ice rules moved most also get a short
+note on what changed. Shown on the Operational and Historical MHW pages.
 """
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ from dashboard.components.mhw_record_ui import render_record_banner
 ICE_ZONES = {"beaufort", "chukchi", "nbs", "sebs", "ebs"}
 
 NOTE_HTML = (
-    "<b>What changed in vintage #7 (D1).</b> NOAA's OISST v2.1 omits its sea-ice field on 171 days "
+    "<b>What changed in vintage #8 (D1F).</b> 109 cells that NOAA's OISST v2.1 never observes (they lie "
+    "outside the product's ocean footprint) left each zone's fixed denominator; detection itself is "
+    "unchanged from vintage #7, so heatwave area rises by a small constant per zone (largest in the "
+    "eastern Gulf, +6 %). <b>What changed in vintage #7 (D1).</b> OISST omits its sea-ice field on 171 days "
     "(for example April–June 2016 and January–February 2017). The previous version filled the ice on "
     "those days from the days either side. D1 no longer fills it: where ice cannot be known, that part "
     "of the zone is <b>unknown</b>, drawn as the grey band, and a day with more than 25 % unknown is "
