@@ -1,6 +1,6 @@
 # Runbook — live board to vintage #8 (D1F) with the nightly live tail
 
-Branch `feat/board-d1f-tail`, head `298c5dc5aa721f8976e903b5d28d838fbbe47d76` (base = prod `c6464cf`).
+Branch `feat/board-d1f-tail`; the commit deployed to the VM is `298c5dc5aa721f8976e903b5d28d838fbbe47d76` (base = prod `c6464cf`). Later commits on the branch add only this runbook and the Mac-side nightly script's interpreter fallback; `src/`, `config/` and `docs/` served by the images are identical.
 Nothing below touches the sealed release (`data/derived/releases/…`) or the current prod record
 (`data/record/mhw-d1`, kept for rollback). Every step is a command for Col. Raj to run; the deploy
 uses the derivative-image pattern (COPY only, no network, no pip), as the D1 deploy did.
