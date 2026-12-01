@@ -69,7 +69,7 @@ def as_of_text() -> str:
 
 
 def add_tail_shading(fig: go.Figure, days: pd.DataFrame, *, row: int | None = None,
-                     col: int | None = None) -> None:
+                     col: int | None = None, annotate: bool = True) -> None:
     """Amber wash over the live-tail days of a chart (``source == tail``), with a dashed line at the
     certified end. No-op when the frame has no tail days."""
     if "source" not in days or not (days["source"] == record.SOURCE_TAIL).any():
@@ -78,9 +78,9 @@ def add_tail_shading(fig: go.Figure, days: pd.DataFrame, *, row: int | None = No
     x0 = pd.Timestamp(record.CERTIFIED_THROUGH) + pd.Timedelta(hours=12)
     x1 = tail["date"].max() + pd.Timedelta(hours=12)
     kw = {} if row is None else {"row": row, "col": col or 1}
-    fig.add_vrect(x0=x0, x1=x1, fillcolor=TAIL_FILL, line_width=0, layer="below",
-                  annotation_text="live tail (uncertified)", annotation_position="top left",
-                  annotation_font={"size": 10, "color": TAIL_LINE}, **kw)
+    ann = ({"annotation_text": "live tail (uncertified)", "annotation_position": "top left",
+            "annotation_font": {"size": 10, "color": TAIL_LINE}} if annotate else {})
+    fig.add_vrect(x0=x0, x1=x1, fillcolor=TAIL_FILL, line_width=0, layer="below", **ann, **kw)
     fig.add_vline(x=x0, line={"color": TAIL_LINE, "width": 1, "dash": "dot"}, **kw)
 
 

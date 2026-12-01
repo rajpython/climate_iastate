@@ -57,6 +57,7 @@ from dashboard.components.mhw_record_ui import (  # noqa: E402
     ICE_FILL,
     UNKNOWN_FILL,
     add_area_with_coverage,
+    add_tail_shading,
     as_of_text,
     coverage_footnote,
     coverage_legend_html,
@@ -289,6 +290,7 @@ def render() -> None:
                         hovertemplate=f"%{{x|{_PLOTLY_DATE}}}: %{{y:.3f}} {ylabel}<extra></extra>",
                         name=title,
                     ), row=row, col=1)
+                    add_tail_shading(fig, df_win, row=row, col=1, annotate=False)
                 fig.update_yaxes(title_text=ylabel, row=row, col=1,
                                  title_font={"size": 10})
                 for s, e in spans:
@@ -383,6 +385,7 @@ def render() -> None:
                     line={"color": "orangered", "width": 1.8},
                     hovertemplate=f"%{{x|{_PLOTLY_DATE}}}: %{{y:.3f}} °C<extra></extra>"),
                     row=4, col=1)
+                add_tail_shading(fig, agg_win, row=4, col=1, annotate=False)
                 fig.update_yaxes(title_text="°C", row=4, col=1, title_font={"size": 9})
 
                 _add_event_shading(fig, agg_win["date"], active_flag, n_rows)
