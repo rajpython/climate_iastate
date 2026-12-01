@@ -91,13 +91,16 @@ def _source_text(days: pd.DataFrame) -> np.ndarray:
     """Provenance line per day: sealed / revised / live tail, for the tooltip."""
     src = days["source"].to_numpy() if "source" in days else np.full(len(days), record.SOURCE_SEALED)
     rev = days["revised"].to_numpy(bool) if "revised" in days else np.zeros(len(days), bool)
+    arev = days["area_revised"].to_numpy(bool) if "area_revised" in days else rev
     sealed_af = days["sealed_area_frac"].to_numpy(float) if "sealed_area_frac" in days else np.full(len(days), np.nan)
     out = np.empty(len(days), dtype=object)
     for i in range(len(days)):
         if src[i] == record.SOURCE_TAIL:
             out[i] = "Live tail — uncertified, provisional"
+        elif arev[i]:
+            out[i] = f"Sealed record, area REVISED by the tail run (sealed value {sealed_af[i]:.1%})"
         elif rev[i]:
-            out[i] = f"Sealed record, REVISED by the tail run (sealed value {sealed_af[i]:.1%})"
+            out[i] = "Sealed record; event attributes revised by the tail run (area unchanged)"
         else:
             out[i] = f"Sealed record ({record.VINTAGE_LABEL})"
     return out
@@ -155,8 +158,9 @@ def add_area_with_coverage(fig: go.Figure, days: pd.DataFrame, *, row: int | Non
         line={"color": color, "width": 1.6}, fill="tozeroy" if fill else None, fillcolor=fill,
         customdata=_customdata(days), hovertemplate=AREA_HOVER, name="Heatwave area",
         showlegend=False), **rc)
-    if "revised" in days and days["revised"].any():
-        rev = days[days["revised"]]
+    mark = "area_revised" if "area_revised" in days else "revised"
+    if mark in days and days[mark].any():
+        rev = days[days[mark]]
         fig.add_trace(go.Scatter(
             x=rev["date"], y=rev["area_plot"], mode="markers",
             marker={"symbol": "diamond-open", "size": 8, "color": TAIL_LINE, "line": {"width": 1.5}},

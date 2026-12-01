@@ -292,13 +292,15 @@ def load_zone(zone: str) -> pd.DataFrame | None:
 
     Every day ≤ ``CERTIFIED_THROUGH`` is the sealed value (``source = sealed``) — except the record-edge
     days listed in ``edge_revisions.csv``: there the board shows the tail run's revised value, marked
-    ``revised = True`` with the sealed area kept in ``sealed_area_frac`` (Col. Raj's ruling of 1 Dec 2026:
+    ``revised = True`` with the sealed area kept in ``sealed_area_frac`` and ``area_revised`` set when the
+    area itself moved (an onset-rate-only revision leaves it False) (Col. Raj's ruling of 1 Dec 2026:
     the sealed vintage is never changed; the board may show the revision, marked). Later days are the
     tail (``source = tail``). ``attrs``: ``floor`` (sealed), ``tail_through`` (date or None)."""
     sealed = load_sealed(zone)
     if sealed is None:
         return None
     sealed["revised"] = False
+    sealed["area_revised"] = False
     sealed["sealed_area_frac"] = sealed["area_frac"].astype(float)
     run = _load_tail_run(zone)
     if run is None or run.empty:
@@ -314,11 +316,15 @@ def load_zone(zone: str) -> pd.DataFrame | None:
             rev["revised"] = True
             old = sealed.set_index("date")["sealed_area_frac"]
             rev["sealed_area_frac"] = rev["date"].map(old).to_numpy(float)
+            # the chart marks a day only when the plotted area moved; Obar-only revisions are in the list
+            rev["area_revised"] = ~np.isclose(rev["area_frac"].to_numpy(float), rev["sealed_area_frac"].to_numpy(float),
+                                              rtol=0, atol=1e-7, equal_nan=True)
             sealed = pd.concat([sealed[~sealed["date"].isin(rev["date"])], rev], ignore_index=True)
 
     tail = run[run["date"].dt.date > CERTIFIED_THROUGH].copy()
     tail["source"] = SOURCE_TAIL
     tail["revised"] = False
+    tail["area_revised"] = False
     tail["sealed_area_frac"] = np.nan
     out = pd.concat([sealed, tail], ignore_index=True).sort_values("date").reset_index(drop=True)
     if out["date"].duplicated().any():

@@ -168,26 +168,44 @@ def staged():
     return {z: record.load_zone(z) for z in ZONES}
 
 
-EXPECTED_HATCHED = {"sebs": 171, "nbs": 171, "ebs": 171, "chukchi": 225, "beaufort": 255,
+# Vintage #8 (D1F) acceptance values, computed from the release's own coverage_daily (U > 0.25 → hatched;
+# share_scorable == 0 with U ≤ 0.25 → ice-covered, eligible). #7 had 225/255 for Chukchi/Beaufort.
+EXPECTED_HATCHED = {"sebs": 171, "nbs": 171, "ebs": 171, "chukchi": 223, "beaufort": 253,
                     "wgoa": 0, "egoa": 0, "ai_east": 0}
 EXPECTED_ICE_WHOLLY = {"nbs": 634, "chukchi": 7164, "beaufort": 11170}
 
 
+def _sealed(d: pd.DataFrame) -> pd.DataFrame:
+    """The certified days with the sealed values (revised record-edge rows put back to the sealed area)."""
+    s = d[d["source"] == record.SOURCE_SEALED].copy() if "source" in d else d.copy()
+    if "sealed_area_frac" in s:
+        s["area_frac"] = s["sealed_area_frac"].astype("float32")
+    return s.reset_index(drop=True)
+
+
 def test_record_period_and_rows(staged):
     for z, d in staged.items():
-        assert d["date"].min() == pd.Timestamp("1982-01-01"), z
-        assert d["date"].max() == pd.Timestamp(record.CERTIFIED_THROUGH), z
-        assert len(d) == 16314 and d["date"].is_unique, z
+        s = _sealed(d)
+        assert s["date"].min() == pd.Timestamp("1982-01-01"), z
+        assert s["date"].max() == pd.Timestamp(record.CERTIFIED_THROUGH), z
+        assert len(s) == 16314 and d["date"].is_unique, z
+        tt = d.attrs.get("tail_through")
+        if tt is None:
+            assert d["date"].max() == pd.Timestamp(record.CERTIFIED_THROUGH), z
+        else:   # the live tail follows the certified end without a gap and is marked as such
+            t = d[d["source"] == record.SOURCE_TAIL]
+            assert t["date"].min() == pd.Timestamp(record.CERTIFIED_THROUGH) + pd.Timedelta(days=1), z
+            assert t["date"].max() == pd.Timestamp(tt), z
 
 
 def test_record_hatch_counts(staged):
     for z, n in EXPECTED_HATCHED.items():
-        assert int(staged[z]["hatched"].sum()) == n, z
+        assert int(_sealed(staged[z])["hatched"].sum()) == n, z
 
 
 def test_record_ice_covered_wholly_unscorable_counts(staged):
     for z, n in EXPECTED_ICE_WHOLLY.items():
-        d = staged[z]
+        d = _sealed(staged[z])
         got = int((d["status"].eq("wholly_unscorable") & d["eligible"]).sum())
         assert got == n, z
         assert (d.loc[d["status"].eq("wholly_unscorable") & d["eligible"], "label"] == record.LABEL_ICE).all(), z
@@ -204,7 +222,8 @@ def test_record_area_equals_release_products(staged):
     rel = record.PROJECT_ROOT / "data" / "derived" / "releases" / record.RECORD_ID / "payload" / "products" / "daily"
     if not rel.exists():
         pytest.skip("release products not on disk")
-    for z, d in staged.items():
+    for z, d0 in staged.items():
+        d = _sealed(d0)
         p = pd.read_csv(rel / f"predictand_daily_{z}.csv")
         assert (pd.to_datetime(p["date"]).to_numpy() == d["date"].to_numpy()).all(), z
         a = d["area_frac"].to_numpy("float32")
@@ -239,7 +258,7 @@ def test_record_monthly_equals_independent_computation(staged):
                 best = max(best, run)
             miss = r.sum() >= 11 or best >= 5
             exp[m] = np.nan if miss else float(area[k][~r].mean())
-        got = record.monthly_summary(staged[z], area_thresh=0.05).set_index("month")["area_mean"]
+        got = record.monthly_summary(_sealed(staged[z]), area_thresh=0.05).set_index("month")["area_mean"]
         e = pd.Series(exp)
         assert got.index.equals(e.index), z
         assert np.allclose(got.to_numpy(float), e.to_numpy(float), equal_nan=True, rtol=0, atol=1e-7), z
@@ -270,7 +289,7 @@ def test_api_gap_day_metrics_are_null_not_zero(staged):
     assert gap.area_frac is None and gap.mean_intensity is None and gap.eligible is False
     # SEBS 2016-06-15: hatched but partially scorable -> record value kept, flagged ineligible
     part = get_daily_states("sebs", start=date(2016, 6, 15), end=date(2016, 6, 15))[0]
-    assert part.area_frac == pytest.approx(0.106, abs=1e-4) and part.eligible is False
+    assert part.area_frac == pytest.approx(0.1065, abs=1e-4) and part.eligible is False   # #8 denominator
     # Beaufort 2018-01-15: ice-covered, eligible -> a real zero
     ice = get_daily_states("beaufort", start=date(2018, 1, 15), end=date(2018, 1, 15))[0]
     assert ice.area_frac == 0.0 and ice.eligible and ice.coverage == record.LABEL_ICE
