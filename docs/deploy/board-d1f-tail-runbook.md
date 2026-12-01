@@ -20,10 +20,15 @@ DIR=/opt/iastate-ai/projects/mhw
 
 ## 1. Mac → VM: code bundle and data (no service change)
 
+`data/record/` on the VM must be writable by `ubuntu` (the adopt job creates folders there; the sealed folders inside stay `a-w`):
+```
+! ssh ubuntu@3.137.98.10 'cd /opt/iastate-ai/projects/mhw/data && sudo chown ubuntu:ubuntu record && chmod u+w record && mkdir -p record/mhw-d1f record/mhw-tail.incoming && ls -ld record record/*'
+```
+
 ```
 ! git -C ~/dev/climate_board_d1f bundle create ~/board-d1f.bundle c6464cf..feat/board-d1f-tail && git -C ~/dev/climate_board_d1f bundle verify ~/board-d1f.bundle
 ! scp ~/board-d1f.bundle ubuntu@3.137.98.10:~/board-d1f.bundle
-! rsync -az --info=progress2 --exclude '._*' --exclude '.DS_Store' ~/dev/climate_board_d1f/data/record/mhw-d1f/ ubuntu@3.137.98.10:/opt/iastate-ai/projects/mhw/data/record/mhw-d1f/
+! rsync -az --progress --exclude '._*' --exclude '.DS_Store' ~/dev/climate_board_d1f/data/record/mhw-d1f/ ubuntu@3.137.98.10:/opt/iastate-ai/projects/mhw/data/record/mhw-d1f/
 ! rsync -az --exclude '._*' --exclude '.DS_Store' ~/dev/climate_board_d1f/data/record/mhw-tail/ ubuntu@3.137.98.10:/opt/iastate-ai/projects/mhw/data/record/mhw-tail.incoming/
 ```
 (~1.6 GB for the record; ~80 MB for the tail.)
