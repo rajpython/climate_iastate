@@ -286,6 +286,17 @@ def build_climatology(
 
     bbox = _load_region_bbox(region_id)
 
+    # Ice rule: legacy (#6 outage interpolation) or the D1 truth table (mhw.eligibility), chosen ONCE here.
+    from mhw import d1_policy
+    ice_mode = d1_policy.mode()
+    pol = d1_policy.load() if ice_mode == "d1" else None
+    if pol is not None:
+        d1_policy.check_window(pol, date(start_yr, 1, 1), date(end_yr, 12, 31))
+        _mk = cfg["climatology"]["masking"]
+        if not _mk.get("apply_ice_mask") or int(_mk.get("ice_threshold_percent", -1)) != 15:
+            raise d1_policy.PolicyError("d1 requires apply_ice_mask: true and ice_threshold_percent: 15")
+    print(f"Ice policy: {ice_mode}")
+
     # -----------------------------------------------------------------------
     # Phase 1: load / fetch all baseline years
     # -----------------------------------------------------------------------
@@ -322,8 +333,9 @@ def build_climatology(
 
         ds = fetch_year(region_id, year, bbox, remote_ds, use_cache=use_cache)
         sst = ds["sst"].values.astype(np.float32)   # (days, lat, lon)
-        # Ice-field outage days: blank ice means "unknown", not "open water" (ice_outage.py).
-        icec = apply_ice_outages(region_id, ds)
+        if pol is None:
+            # Ice-field outage days: blank ice means "unknown", not "open water" (ice_outage.py).
+            icec = apply_ice_outages(region_id, ds)
 
         for v in ("sst", "ice"):
             assert_dims(ds[v], ("time", "lat", "lon"), f"raw {v} {region_id} {year} (baseline)")
@@ -339,9 +351,16 @@ def build_climatology(
                    available=[str(_t[0])[:10], str(_t[-1])[:10], int(_t.size)] if _t.size else None,
                    processed=[str(_t[0])[:10], str(_t[-1])[:10], int(_t.size)] if _t.size else None)
 
-        # Ice masking: NaN SST where ice fraction exceeds threshold
-        if apply_mask:
+        # Ice masking: NaN SST where the ice state is not permissible
+        if apply_mask and pol is None:
             sst[icec > ice_thresh] = np.nan
+        elif apply_mask:
+            from mhw.eligibility import classify
+            ra = d1_policy.runtime_arrays(pol, ds["time"].values, ds["lat"].values, ds["lon"].values)
+            ice_ok, _, _ = classify(sst, ds["ice"].values, in_cell_run=ra["in_cell_run"],
+                                    in_regional=ra["in_regional"], outage_day=ra["outage_day"],
+                                    exempt_cell=ra["exempt"])
+            sst[~ice_ok] = np.nan
 
         # Day-of-year for each time step
         doys = ds["time"].dt.dayofyear.values   # int, 1..366
@@ -643,6 +662,11 @@ def main(argv: list[str] | None = None) -> None:
         "source": OISST_PROVENANCE,
         "created": str(date.today()),
     }
+    from mhw import d1_policy
+    if d1_policy.mode() == "d1":
+        _p = d1_policy.load()
+        attrs.update(ice_policy="d1", d1_policy_sums_sha256=d1_policy.POLICY_SUMS_SHA256,
+                     d1_history_map_sha256=_p.history_map_sha)
 
     out_paths_abs = {
         k: str(PROJECT_ROOT / v).replace(".zarr", f"_{args.region}.zarr")

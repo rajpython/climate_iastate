@@ -299,6 +299,7 @@ def valid_cells(
     *,
     apply_ice: bool,
     ice_thresh: float,
+    ice_ok: np.ndarray | None = None,
 ) -> np.ndarray:
     """Boolean mask of cells with a usable observation on one day.
 
@@ -308,7 +309,10 @@ def valid_cells(
     so the read layer can report how much real data stands behind each day
     (QC columns). Keeping it here stops the two from drifting apart.
     """
-    ice_mask = (ice > ice_thresh) if apply_ice else np.zeros_like(sst, dtype=bool)
+    if ice_ok is not None:      # D1 truth table (mhw.eligibility): permissible ice state given explicitly
+        ice_mask = ~ice_ok if apply_ice else np.zeros_like(sst, dtype=bool)
+    else:
+        ice_mask = (ice > ice_thresh) if apply_ice else np.zeros_like(sst, dtype=bool)
     return ~ice_mask & np.isfinite(sst) & np.isfinite(theta)
 
 
@@ -326,13 +330,14 @@ def _update_one_day(
     k_days:       int,
     apply_ice:    bool,
     ice_thresh:   float,
+    ice_ok:       np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Apply Section 6 equations for one day. Updates state in-place.
 
     Returns (x, A, D, I, C, O) — all shape (n_lat, n_lon).
     """
     # ---- Valid mask ----
-    valid = valid_cells(sst, ice, theta, apply_ice=apply_ice, ice_thresh=ice_thresh)
+    valid = valid_cells(sst, ice, theta, apply_ice=apply_ice, ice_thresh=ice_thresh, ice_ok=ice_ok)
 
     # ---- 6.1  Threshold exceedance ----
     x   = np.where(valid, np.maximum(0.0, sst - theta), 0.0).astype(np.float32)
@@ -444,6 +449,19 @@ def run_state_engine(
     apply_ice  = masking["apply_ice_mask"]
     ice_thresh = masking["ice_threshold_percent"] / 100.0  # fraction
 
+    # --- Ice rule (legacy #6 or D1 truth table), chosen once ---
+    from mhw import d1_policy
+    ice_mode = d1_policy.mode()
+    pol = d1_policy.load() if ice_mode == "d1" else None
+    if pol is not None:
+        d1_policy.check_window(pol, start_date, end_date)   # requests past the certified end fail
+        _mk = cfg["climatology"]["masking"]
+        if not _mk.get("apply_ice_mask") or int(_mk.get("ice_threshold_percent", -1)) != 15:
+            raise d1_policy.PolicyError("d1 requires apply_ice_mask: true and ice_threshold_percent: 15")
+    # --- Reporting domain (d1 or d1f), chosen once: it changes R only, never detection ---
+    from mhw import d1f_footprint
+    fp = d1f_footprint.active()     # None in d1 mode; fails closed on a missing/altered footprint folder
+
     # --- Load climatology ---
     theta90, mu_arr, lats, lons = _load_climatology(cfg, region_id)
     n_lat, n_lon = len(lats), len(lons)
@@ -468,6 +486,10 @@ def run_state_engine(
     # defect that let 8 missing days read as "no exceedance anywhere" (2026-09-30).
     out_V = np.zeros((n_days, n_lat, n_lon), dtype=np.uint8)
     out_present = np.zeros(n_days, dtype=np.uint8)
+    if pol is not None:   # D1 layers (orthogonal to V; see mhw.eligibility for the code tables)
+        out_cls = np.zeros((n_days, n_lat, n_lon), dtype=np.int8)
+        out_flags = np.zeros((n_days, n_lat, n_lon), dtype=np.uint8)
+        out_reason = np.zeros((n_days, n_lat, n_lon), dtype=np.int8)
 
     # --- Open remote connection if needed ---
     # Staleness rules live in year_cache_stale (shared with fetch_year) so this
@@ -503,9 +525,12 @@ def run_state_engine(
         yr_date_to_i = {d: i for i, d in enumerate(yr_dates)}
 
         sst_vals = ds_yr["sst"].values  # (n_time, n_lat, n_lon)
-        # Ice-field outage days: blank ice means "unknown", not "open water" -- the
-        # SAME substitution the baseline uses (mhw.climatology.ice_outage).
-        ice_vals = apply_ice_outages(region_id, ds_yr)
+        if pol is None:
+            # Ice-field outage days: blank ice means "unknown", not "open water" -- the
+            # SAME substitution the baseline uses (mhw.climatology.ice_outage).
+            ice_vals = apply_ice_outages(region_id, ds_yr)
+        else:
+            ice_vals = ds_yr["ice"].values   # raw; classified below on the PROCESSED days only
 
         # Verify grid alignment: exact coordinates, not just shape (a shifted or reversed axis
         # has the right shape and would join every cell to its neighbour's threshold).
@@ -531,18 +556,31 @@ def run_state_engine(
         if verbose:
             print(f"         processing {len(days_in_range)} days …", flush=True)
 
+        if pol is not None and days_in_range:
+            # Explicit selection of the processed interval BEFORE certification: later source rows (e.g. the
+            # 2026 file's September) are neither classified nor certified.
+            from mhw.eligibility import classify
+            sel_i = np.array([yr_date_to_i[d] for d in days_in_range])
+            sel_t = np.array([np.datetime64(str(d)) for d in days_in_range])
+            ra = d1_policy.runtime_arrays(pol, sel_t, lats, lons)
+            ok_sel, cls_sel, fl_sel = classify(sst_vals[sel_i], ice_vals[sel_i], in_cell_run=ra["in_cell_run"],
+                                               in_regional=ra["in_regional"], outage_day=ra["outage_day"],
+                                               exempt_cell=ra["exempt"], obs_le15_conflict=ra["obs_le15"])
+            sel_pos = {d: k for k, d in enumerate(days_in_range)}
+
         for d in days_in_range:
             oi   = day_to_oi[d]
             yr_i = yr_date_to_i[d]
             doy  = d.timetuple().tm_yday  # 1–366
 
+            ice_ok_d = None if pol is None else ok_sel[sel_pos[d]]
             x, A, D, I, C, O = _update_one_day(
                 sst_vals[yr_i], ice_vals[yr_i],
                 theta90[doy - 1], mu_arr[doy - 1],
                 state,
                 gap_days=gap_days, confirm_days=confirm_days,
                 int_ref=int_ref, onset_ref=onset_ref, k_days=k_days,
-                apply_ice=apply_ice, ice_thresh=ice_thresh,
+                apply_ice=apply_ice, ice_thresh=ice_thresh, ice_ok=ice_ok_d,
             )
             out_x[oi] = x
             out_A[oi] = A
@@ -552,9 +590,16 @@ def run_state_engine(
             out_O[oi] = O
             out_V[oi] = valid_cells(
                 sst_vals[yr_i], ice_vals[yr_i], theta90[doy - 1],
-                apply_ice=apply_ice, ice_thresh=ice_thresh,
+                apply_ice=apply_ice, ice_thresh=ice_thresh, ice_ok=ice_ok_d,
             ).astype(np.uint8)
             out_present[oi] = 1
+            if pol is not None:
+                from mhw.eligibility import coverage_reason
+                k = sel_pos[d]
+                out_cls[oi] = cls_sel[k]
+                out_flags[oi] = fl_sel[k]
+                out_reason[oi] = coverage_reason(sst_vals[yr_i][None], cls_sel[k][None],
+                                                 np.isfinite(theta90[doy - 1])[None])[0]
 
         ds_yr.close()
         if verbose and days_in_range:
@@ -587,6 +632,19 @@ def run_state_engine(
             f"Unknown qualification_mode '{qual_mode}' "
             "(expected 'consecutive_first' or 'bridged_run')."
         )
+
+    if pol is not None:
+        from mhw.eligibility import event_observability
+        out_ev = event_observability(out_A, out_V)
+        ra0 = d1_policy.runtime_arrays(pol, np.array([np.datetime64(str(start_date))]), lats, lons)
+        from mhw.states.aggregates import _load_mask_weights
+        mask0, _w0 = _load_mask_weights(region_id, lats, lons)
+        out_R = (mask0 > 0) & ~ra0["fixed"]
+        if fp is not None:              # D1F: the 109 OISST-land cells also leave the retained membership
+            out_R &= ~fp.grid(lats, lons)
+        out_R = out_R.astype(np.uint8)
+        if not out_present.all():
+            out_reason[out_present == 0] = 0     # REASON["absent_input"]
 
     # --- Build output Dataset ---
     times = np.array([np.datetime64(str(d)) for d in date_range])
@@ -624,8 +682,25 @@ def run_state_engine(
             "qualification_mode":  qual_mode,
             "intensity_reference": int_ref,
             "onset_reference":     onset_ref,
+            "ice_policy":          ice_mode,
         },
     )
+    if pol is not None:
+        ds["ice_class"] = (("time", "lat", "lon"), out_cls,
+                           {"long_name": "D1 exclusive raw-ice state (mhw.eligibility.ICE_CLASS)", "units": "1"})
+        ds["ice_flags"] = (("time", "lat", "lon"), out_flags,
+                           {"long_name": "D1 orthogonal ice/inference flag bits (mhw.eligibility.FLAG)", "units": "1"})
+        ds["reason"] = (("time", "lat", "lon"), out_reason,
+                        {"long_name": "D1 exclusive coverage reason (mhw.eligibility.REASON)", "units": "1"})
+        ds["ev_flags"] = (("time", "lat", "lon"), out_ev,
+                          {"long_name": "event observability bits (mhw.eligibility.event_observability)", "units": "1"})
+        ds["R"] = (("lat", "lon"), out_R,
+                   {"long_name": "static retained reporting membership (original mask minus D1 fixed exclusions)",
+                    "units": "1"})
+        ds.attrs.update(d1_policy_sums_sha256=d1_policy.POLICY_SUMS_SHA256,
+                        d1_history_map_sha256=pol.history_map_sha or "")
+        if fp is not None:
+            ds.attrs[d1f_footprint.ATTR] = fp.sums_sha256
     return ds, state
 
 

@@ -236,6 +236,13 @@ def aggregate_region(
 
     times = pd.DatetimeIndex(ds["time"].values).date.tolist()
 
+    # D1 (ice-gap rebuild): a static retained membership R removes the fixed-excluded cells from BOTH the numerator
+    # and the denominator for every date. Stores without R (legacy vintages) keep the original mask exactly.
+    if "R" in ds.data_vars:
+        assert_dims(ds["R"], ("lat", "lon"), "state store variable R")
+        from mhw.d1f_footprint import check_store
+        check_store(ds)     # refuse a d1/d1f store read in the other mode
+        mask = (mask.astype(bool) & ds["R"].values.astype(bool)).astype(np.uint8)
     # Region-masked weights: w_g = cos(lat) * mask_g  — shape (n_lat, n_lon)
     # Use float64 for sums to preserve accuracy across many grid cells
     wm = (weights * mask).astype(np.float64)
@@ -297,6 +304,109 @@ def aggregate_region(
     out["n_mask_cells"] = np.int32(n_mask)
     fd = filled_days or {}
     out["filled"] = [fd.get(str(d), "") for d in out["date"]]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# D1 coverage sidecar (mandatory companion of every D1 predictand product)
+# ---------------------------------------------------------------------------
+COVERAGE_REASONS = ("absent_input", "missing_sst", "observed_masked_ice", "unknown_ice", "missing_threshold",
+                    "observed_low_scorable", "history_open_scorable", "ordinary_open_scorable")   # codes 0..7
+
+
+def coverage_daily(ds: xr.Dataset, mask: np.ndarray, weights: np.ndarray) -> pd.DataFrame:
+    """Daily coverage of the RETAINED domain (D1 section 5), keyed by ``date``.
+
+    The eight exclusive reasons (codes 0..7 of mhw.eligibility.REASON, 0 = absent input) are weight shares of the
+    fixed retained total and partition it on EVERY date: an absent-input day is share_absent_input = 1 and every other
+    exclusive share 0. Orthogonal shares (unknown by source, inferred-open kinds, warm-ice conflicts) may overlap
+    and are 0 on an absent day. ``share_detected`` follows the heatwave no-input convention (NaN on absent days).
+    """
+    from mhw.eligibility import FLAG, ICE_CLASS
+    for v in ("reason", "ice_class", "ice_flags", "V", "A", "R", "input_present"):
+        if v not in ds.data_vars:
+            raise KeyError(f"coverage_daily needs D1 state variable {v!r}")
+    from mhw.d1f_footprint import check_store
+    fp = check_store(ds)    # None in d1 mode; in d1f mode the store must carry the bound footprint
+    Rm = mask.astype(bool) & ds["R"].values.astype(bool)
+    orig = mask.astype(bool)
+    w = weights.astype(np.float64)
+    W_ret = float((w * Rm).sum()); W_orig = float((w * orig).sum())
+    w3 = (w * Rm)[None]
+    reason = ds["reason"].values; cls = ds["ice_class"].values; fl = ds["ice_flags"].values
+    V = ds["V"].values.astype(bool); A = ds["A"].values.astype(bool)
+    present = ds["input_present"].values.astype(bool)
+    pres3 = present[:, None, None]
+    out = pd.DataFrame({"date": pd.DatetimeIndex(ds["time"].values).date})
+    out["input_present"] = present.astype(np.int8)
+    for code, name in enumerate(COVERAGE_REASONS):
+        hit = (~pres3 & np.ones_like(reason, bool)) if code == 0 else (pres3 & (reason == code))
+        out[f"share_{name}"] = (w3 * hit).sum(axis=(1, 2)) / W_ret
+    out["share_scorable"] = (w3 * (pres3 & V & Rm[None])).sum(axis=(1, 2)) / W_ret
+    out["share_detected"] = (w3 * (A & V & Rm[None])).sum(axis=(1, 2)) / W_ret
+    out.loc[~present, "share_detected"] = np.nan
+    out["share_unknown_run_or_regional"] = (w3 * (pres3 & (cls == ICE_CLASS["unknown_run_or_regional"]))).sum(axis=(1, 2)) / W_ret
+    out["share_unknown_outage"] = (w3 * (pres3 & (cls == ICE_CLASS["unknown_outage"]))).sum(axis=(1, 2)) / W_ret
+    out["share_inferred_open_history"] = (w3 * (pres3 & (cls == ICE_CLASS["inferred_open_history"]))).sum(axis=(1, 2)) / W_ret
+    out["share_inferred_open_ordinary"] = (w3 * (pres3 & (cls == ICE_CLASS["inferred_open_ordinary"]))).sum(axis=(1, 2)) / W_ret
+    warm = pres3 & ((fl & FLAG["warm_ice_conflict"]) > 0)
+    out["warm_ice_conflict_cells"] = (warm & Rm[None]).sum(axis=(1, 2)).astype(np.int32)
+    out["share_warm_ice_conflict"] = (w3 * warm).sum(axis=(1, 2)) / W_ret
+    out["observed_le15_conflict_cells"] = ((pres3 & ((fl & FLAG["observed_le15_conflict"]) > 0)) & Rm[None]).sum(axis=(1, 2)).astype(np.int32)
+    out["n_cells_event_unscorable"] = ((A & ~V) & Rm[None]).sum(axis=(1, 2)).astype(np.int32)
+    out["n_retained_cells"] = np.int32(Rm.sum())
+    out["retained_weight"] = W_ret
+    out["original_weight"] = W_orig
+    out["removed_weight_share"] = (W_orig - W_ret) / W_orig if W_orig else np.nan
+    sc = out["share_scorable"].to_numpy()
+    status = np.where(sc <= 0, "wholly_unscorable", np.where(sc >= 1 - 1e-12, "fully_scorable", "partially_scorable"))
+    out["status"] = np.where(present, status, "absent_input")
+    if fp is not None:
+        # D1F: the two removed categories are published separately (Col. Raj 2026-11-02), appended after the D1 columns.
+        F = fp.grid(ds["lat"].values, ds["lon"].values) & orig
+        W_fix = float((w * (orig & ~Rm & ~F)).sum()); W_fp = float((w * F).sum())
+        if abs(W_fix + W_fp + W_ret - W_orig) > 1e-9 * W_orig:
+            raise RuntimeError("removed categories do not account for the original weight")
+        out["removed_share_ice_reliability"] = W_fix / W_orig
+        out["outside_footprint_share"] = W_fp / W_orig
+    tot = out[[f"share_{n}" for n in COVERAGE_REASONS]].sum(axis=1)
+    if (np.abs(tot.to_numpy() - 1.0) > 1e-9).any():
+        raise RuntimeError(f"coverage partition does not sum to 1 on {int((np.abs(tot - 1) > 1e-9).sum())} day(s)")
+    return out
+
+
+def coverage_monthly(cov: pd.DataFrame, view_start: date, view_end: date) -> pd.DataFrame:
+    """Monthly coverage over EVERY expected date of the declared view [view_start, view_end].
+
+    The daily calendar is validated against the view first: a missing or extra date fails (a dropped row can never
+    shorten the expected calendar). Primary exclusive reason shares are means over all expected dates, so they
+    partition the month; present-day conditional means carry an explicit ``_present_days_mean`` suffix."""
+    df = cov.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    df = df[(df["date"] >= pd.Timestamp(view_start)) & (df["date"] <= pd.Timestamp(view_end))]
+    expected = pd.date_range(view_start, view_end, freq="D")
+    if len(df) != len(expected) or not (df["date"].values == expected.values).all():
+        raise RuntimeError(f"coverage calendar does not equal the declared view {view_start}..{view_end}")
+    m = df["date"].dt.to_period("M")
+    g = df.groupby(m, sort=True)
+    prim = [f"share_{n}" for n in COVERAGE_REASONS] + ["share_scorable"]
+    orth = ["share_unknown_run_or_regional", "share_unknown_outage", "share_inferred_open_history",
+            "share_inferred_open_ordinary", "share_warm_ice_conflict"]
+    out = g[prim + orth].mean()
+    out["share_detected_present_days_mean"] = g["share_detected"].mean()
+    out["share_scorable_present_days_mean"] = g.apply(lambda x: x.loc[x.input_present == 1, "share_scorable"].mean())
+    out["n_expected_days"] = g.size()
+    out["n_input_days"] = g["input_present"].sum()
+    for st in ("absent_input", "wholly_unscorable", "partially_scorable", "fully_scorable"):
+        out[f"n_{st}_days"] = g["status"].apply(lambda x, st=st: int((x == st).sum()))
+    out["warm_ice_conflict_cell_days"] = g["warm_ice_conflict_cells"].sum()
+    out["n_cells_event_unscorable_days"] = g["n_cells_event_unscorable"].sum()
+    out.index = out.index.to_timestamp()
+    out = out.rename_axis("date").reset_index()
+    out["days_in_month"] = out["date"].dt.days_in_month.astype(np.int64)
+    tot = out[[f"share_{n}" for n in COVERAGE_REASONS]].sum(axis=1)
+    if (np.abs(tot.to_numpy() - 1.0) > 1e-9).any():
+        raise RuntimeError("monthly coverage partition does not sum to 1")
     return out
 
 
