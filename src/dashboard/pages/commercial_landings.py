@@ -194,6 +194,7 @@ def render() -> None:
 
     footer(
         "Source: NOAA FOSS Commercial Landings (statewide Alaska; ex-vessel value; "
-        f"latest finalised year {y_max}). Aggregated to protect confidential vessel/processor "
+        f"latest year available {y_max}; NOAA may still revise the most recent year). "
+        "Aggregated to protect confidential vessel/processor "
         "data (NOAA rule of three).",
         guide_url="/dashboard_guide")

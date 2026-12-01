@@ -112,24 +112,41 @@ def _area_weighted_mean(g: pd.DataFrame, col: str) -> float:
     return float(vals.mean())
 
 
+# Region-wide rows shipped by coldpool >= v3.6-1 (AREA_NAME); when present they ARE the
+# region-wide value and the area-weighted proxy is not used for that year.
+_REGION_WIDE_NAMES = {"Gulf of Alaska", "Aleutian Islands"}
+
+
 def aggregate_mean_temperature(long_df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate a by-subarea ``*_mean_temperature`` frame to one region-wide row per year.
 
-    The packaged GOA/AI products report mean bottom (gear) temperature *per subarea* with no
-    area weights, so the region-wide annual value is the **area-weighted** cross-subarea mean
-    (weighted by ESR subarea area; only subareas surveyed that year contribute). Per-subarea
-    bottom temps are kept as ``mean_bottom_temp_<slug>`` columns for the breakdown (e.g. Western
-    vs Eastern GOA). Network-free + pure, so it is unit-tested directly.
+    The packaged GOA/AI products report mean bottom (gear) temperature *per subarea*. Since
+    coldpool v3.6-1 they also carry AFSC's own region-wide row per year ("Gulf of Alaska" /
+    "Aleutian Islands"); when that row is present it is used as the region-wide value.
+    Otherwise (older files, or a year without it) the region-wide annual value is the
+    **area-weighted** cross-subarea mean (weighted by ESR subarea area; only subareas surveyed
+    that year contribute). Per-subarea bottom temps are kept as ``mean_bottom_temp_<slug>``
+    columns for the breakdown (e.g. Western vs Eastern GOA). Network-free + pure, so it is
+    unit-tested directly.
     """
     df = long_df.copy()
     df["year"] = df["year"].astype(int)
+    df["subarea"] = df["subarea"].astype(str)
     rows = []
     for yr, g in df.groupby("year"):
-        row = {"year": int(yr),
-               "mean_bottom_temp": round(_area_weighted_mean(g, "mean_bottom_temp"), 4)}
-        if "mean_surface_temp" in g:
-            row["mean_surface_temp"] = round(_area_weighted_mean(g, "mean_surface_temp"), 4)
-        for _, r in g.iterrows():
+        whole = g[g["subarea"].isin(_REGION_WIDE_NAMES)]
+        parts = g[~g["subarea"].isin(_REGION_WIDE_NAMES)]
+        row = {"year": int(yr)}
+        if len(whole):
+            w = whole.iloc[0]
+            row["mean_bottom_temp"] = round(float(w["mean_bottom_temp"]), 4)
+            if "mean_surface_temp" in g:
+                row["mean_surface_temp"] = round(float(w["mean_surface_temp"]), 4)
+        else:
+            row["mean_bottom_temp"] = round(_area_weighted_mean(g, "mean_bottom_temp"), 4)
+            if "mean_surface_temp" in g:
+                row["mean_surface_temp"] = round(_area_weighted_mean(g, "mean_surface_temp"), 4)
+        for _, r in parts.iterrows():
             slug = str(r["subarea"]).split()[0].lower()   # "Western Gulf of Alaska" -> "western"
             row[f"mean_bottom_temp_{slug}"] = round(float(r["mean_bottom_temp"]), 4)
         if "last_update" in g:

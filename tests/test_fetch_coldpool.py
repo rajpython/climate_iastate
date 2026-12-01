@@ -41,3 +41,19 @@ def test_aggregate_keeps_per_subarea_columns():
     # surface temp is also collapsed (area-weighted); last_update carried through
     assert out.loc[out["year"] == 1993, "mean_surface_temp"].iloc[0] == pytest.approx(_wmean(10.0, 12.0), abs=1e-4)
     assert "last_update" in out.columns
+
+
+def test_aggregate_prefers_region_wide_row_when_shipped():
+    """coldpool v3.6-1 ships AFSC's own region-wide row (AREA_NAME 'Gulf of Alaska'); it must be
+    used verbatim for that year, subareas kept as breakdown columns, no 'gulf' slug column."""
+    df = _long_goa()
+    whole = pd.DataFrame({"year": [1993], "subarea": ["Gulf of Alaska"], "mean_bottom_temp": [5.9],
+                          "mean_surface_temp": [10.9], "last_update": ["2026-09-03"]})
+    df = pd.concat([df.astype({"subarea": str}), whole], ignore_index=True)
+    out = aggregate_mean_temperature(df)
+    r93 = out[out["year"] == 1993].iloc[0]
+    assert r93["mean_bottom_temp"] == 5.9 and r93["mean_surface_temp"] == 10.9
+    assert r93["mean_bottom_temp_western"] == 5.0 and r93["mean_bottom_temp_eastern"] == 7.0
+    assert "mean_bottom_temp_gulf" not in out.columns
+    # 1996 has no region-wide row -> area-weighted fallback unchanged
+    assert out.loc[out["year"] == 1996, "mean_bottom_temp"].iloc[0] == pytest.approx(_wmean(4.0, 6.0), abs=1e-4)

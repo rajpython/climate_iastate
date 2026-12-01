@@ -117,9 +117,12 @@ EBS_COLUMN_MAP: dict[str, str] = {
 # observed bottom temperature), MEAN_SURFACE_TEMPERATURE, MEAN_200M_TEMPERATURE, standard
 # errors, LAST_UPDATE. We keep year, subarea, gear (bottom) temp, surface temp, last update;
 # the GOA-wide annual mean is aggregated across subareas in fetch/coldpool.py.
+# coldpool v3.6-1 (2026-09-03) renamed SUBAREA to AREA_NAME and added a region-wide row per
+# year ("Gulf of Alaska" / "Aleutian Islands"); both spellings map to `subarea`.
 MEAN_TEMP_COLUMN_MAP: dict[str, str] = {
     "YEAR": "year",
     "SUBAREA": "subarea",
+    "AREA_NAME": "subarea",
     "MEAN_GEAR_TEMPERATURE": "mean_bottom_temp",
     "MEAN_SURFACE_TEMPERATURE": "mean_surface_temp",
     "LAST_UPDATE": "last_update",
