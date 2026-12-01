@@ -415,10 +415,12 @@ def render() -> None:
             return "—" if pd.isna(v) else format(v, fmt)
 
         coverage = [
-            f"incomplete ({n} days rejected)" if miss
-            else ("none detected in the assessed area" if reduced else "all days eligible" if n == 0
-                  else f"{n} day(s) rejected")
-            for miss, n, reduced in zip(ms["missing"], ms["n_rejected"], ms["has_reduced_zero"])
+            (f"incomplete ({n} days rejected)" if miss
+             else ("none detected in the assessed area" if reduced else "all days eligible" if n == 0
+                   else f"{n} day(s) rejected"))
+            + (" · provisional (live tail)" if prov else "")
+            for miss, n, reduced, prov in zip(ms["missing"], ms["n_rejected"], ms["has_reduced_zero"],
+                                              ms.get("provisional", [False] * len(ms)))
         ]
         monthly = pd.DataFrame({
             "Coverage": coverage,
@@ -434,7 +436,8 @@ def render() -> None:
             monthly = monthly.rename(index={monthly.index[-1]:
                                             f"{monthly.index[-1]} (partial — through {last_day:%b %d})"})
         section_title(f"Monthly summary — {sel_year}",
-                      "eligible days only; a month is incomplete with ≥ 11 rejected days or ≥ 5 in a row")
+                      "eligible days only; a month is incomplete with ≥ 11 rejected days or ≥ 5 in a row; "
+                      "months after the certified end are provisional (live tail, may be revised)")
         mhw_table(monthly, use_container_width=True,
                   column_config={"Coverage": st.column_config.TextColumn(width="medium")})
 

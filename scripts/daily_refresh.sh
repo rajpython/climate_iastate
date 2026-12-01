@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # daily_refresh.sh — fetch the latest OISST source files, then restart Streamlit.
 #
-# HEATWAVE RECORD PAUSED (Col. Raj ruling 1, 12 Oct 2026; board plan addendum 04).
-# The board shows the sealed record vintage #7 (D1), certified 1982-01-01 … 2026-08-31, staged
-# read-only under data/record/mhw-d1/. No validated daily extension exists yet, so this job no
-# longer runs the state engine, aggregation, risk scoring, the January–March prior-year
-# re-finalization or the state clean-up. It only keeps collecting the NCEI per-day OISST source
-# files (as ruled) and restarts the dashboard. The daily extension is a separate commission; the
-# previous full script is in git history (commit 7403367).
+# HEATWAVE RECORD: sealed vintage #8 (D1F) + live tail (Col. Raj rulings 12 Oct and 1 Dec 2026).
+# The board shows the sealed record mhw-hobday-consecutive-20261103-icegap-d1f, certified
+# 1982-01-01 … 2026-08-31, staged read-only under data/record/mhw-d1f/, plus a provisional live
+# tail from 1 Sep 2026 produced nightly on the Mac (scripts/tail_nightly.sh — the engine needs more
+# memory than this VM has) and adopted here by scripts/tail_adopt.sh after a hash check. This job
+# therefore does NOT run the state engine, aggregation or risk scoring; it only keeps collecting the
+# NCEI per-day OISST source files (as ruled) and restarts the dashboard. The previous full script is
+# in git history (commit 7403367).
 #
 # Designed to run via cron on the production VM while Docker Compose is up:
 #
@@ -40,7 +41,7 @@ log "=== MHW daily refresh — ${TODAY} ==="
 log "Updating OISST inputs from NCEI per-day files …"
 docker compose exec -T api mhw-update-ncei
 END_DAY="$(docker compose exec -T api mhw-update-ncei --print-last-day | tr -d '\r')"
-log "OISST cache holds every zone through ${END_DAY}. Heatwave record paused at 2026-08-31 (vintage #7, D1); no states, aggregates or risk are written."
+log "OISST cache holds every zone through ${END_DAY}. Heatwave record: vintage #8 (D1F) sealed to 2026-08-31; the live tail is produced on the Mac and adopted by tail_adopt.sh — no states, aggregates or risk are written here."
 
 log "Restarting dashboard (clears Streamlit @st.cache_data) …"
 docker compose restart dashboard

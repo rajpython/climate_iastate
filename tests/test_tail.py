@@ -36,9 +36,19 @@ def test_edge_rule_dates():
     assert tail.A_COLUMNS_MAY_REVISE_FROM == date(2026, 8, 25)
     assert tail.classify_revision(date(2026, 8, 25), "area_frac")
     assert tail.classify_revision(date(2026, 8, 24), "area_frac") is None
-    assert tail.classify_revision(date(2026, 8, 3), "Obar")            # onset of an event continuing past the edge
-    assert tail.classify_revision(date(2026, 7, 31), "Obar") is None
+    # the onset rate may move back to the start of the oldest event active at the edge, else only the edge window
+    assert tail.classify_revision(date(2026, 7, 17), "Obar", obar_from=date(2026, 7, 14))
+    assert tail.classify_revision(date(2026, 7, 13), "Obar", obar_from=date(2026, 7, 14)) is None
+    assert tail.classify_revision(date(2026, 8, 25), "Obar")
+    assert tail.classify_revision(date(2026, 8, 24), "Obar") is None
     assert tail.classify_revision(date(2026, 8, 31), "Dbar")
+
+
+def test_earliest_onset_from_active_and_running_duration():
+    A = np.array([[1, 0], [1, 0]])
+    D = np.array([[56.0, 0.0], [3.0, 0.0]])
+    assert tail.earliest_onset(A, D, date(2026, 8, 31)) == date(2026, 7, 7)
+    assert tail.earliest_onset(np.zeros((2, 2)), np.zeros((2, 2)), date(2026, 8, 31)) is None
 
 
 def _agg(dates, area, obar=0.0):

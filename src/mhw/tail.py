@@ -47,6 +47,7 @@ import json
 import os
 import shutil
 import subprocess
+import traceback
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -140,15 +141,43 @@ def check_oisst_attrs(attrs: dict) -> list[str]:
     return bad
 
 
-def classify_revision(day: date, column: str) -> str | None:
+def earliest_onset(active: np.ndarray, duration: np.ndarray, end: date) -> date | None:
+    """Start day of the longest-running event active on ``end`` (D = running duration on active cells)."""
+    a = np.asarray(active).astype(bool)
+    if not a.any():
+        return None
+    mx = float(np.nanmax(np.where(a, np.asarray(duration, dtype=float), 0.0)))
+    return end - timedelta(days=int(mx) - 1) if mx >= 1 else None
+
+
+def onset_revise_from(record_dir: Path, zone: str) -> date:
+    """First day on which the sealed onset rate may legitimately differ for ``zone``: the start of the
+    oldest event still active on the certified end day (its peak, hence its onset rate, can move once the
+    days after the edge are seen), floored by the generic edge window."""
+    import xarray as xr
+    end = record.CERTIFIED_THROUGH
+    store = record_dir / "states_grid" / f"states_{zone}_{end.year}-01-01_{end.isoformat()}.zarr"
+    if not store.exists():
+        raise TailStop(f"sealed state store for {zone} ending {end} not found: {store}")
+    with xr.open_zarr(str(store), consolidated=False) as ds:
+        t = pd.DatetimeIndex(ds.time.values).normalize()
+        idx = np.flatnonzero(t == pd.Timestamp(end))
+        if len(idx) != 1:
+            raise TailStop(f"{store.name}: certified end day {end} not in the store")
+        onset = earliest_onset(ds["A"].isel(time=int(idx[0])).values, ds["D"].isel(time=int(idx[0])).values, end)
+    return min(onset, A_COLUMNS_MAY_REVISE_FROM) if onset else A_COLUMNS_MAY_REVISE_FROM
+
+
+def classify_revision(day: date, column: str, obar_from: date | None = None) -> str | None:
     """Cause of an allowed record-edge revision, or None when the difference is NOT allowed.
 
     Columns derived from the active flag (area, intensity, duration, cumulative, counts) may change only in
-    the last ``EDGE_DAYS`` certified days; the onset rate (placed on an event's start day) may change in the
-    certified end month, for an event that continues past the edge."""
+    the last ``EDGE_DAYS`` certified days. The onset rate depends on an event's peak, so it may change on
+    any day from ``obar_from`` — the start of the oldest event still active at the edge (see
+    :func:`onset_revise_from`); without that date only the generic edge window is allowed."""
     if column.startswith("Obar") or column.startswith("onset"):
-        if day >= ONSET_MAY_REVISE_FROM:
-            return "onset rate of an event that continues past 31 Aug (start-day attribute)"
+        if day >= (obar_from or A_COLUMNS_MAY_REVISE_FROM):
+            return "onset rate of an event that continues past 31 Aug (peak seen after the edge)"
         return None
     if day >= A_COLUMNS_MAY_REVISE_FROM:
         return "record-edge event: qualification/bridging completed by days after 31 Aug"
@@ -156,7 +185,7 @@ def classify_revision(day: date, column: str) -> str | None:
 
 
 def compare_frames(sealed: pd.DataFrame, tail: pd.DataFrame, zone: str,
-                   through: date = record.CERTIFIED_THROUGH) -> tuple[list[dict], list[str]]:
+                   through: date = record.CERTIFIED_THROUGH, obar_from: date | None = None) -> tuple[list[dict], list[str]]:
     """Cell-by-cell comparison of two region_daily frames over dates ≤ ``through``.
 
     Returns (revisions, violations): revisions are allowed differences with their cause; violations are
@@ -184,7 +213,7 @@ def compare_frames(sealed: pd.DataFrame, tail: pd.DataFrame, zone: str,
             diff = pd.Series(a).astype(str).to_numpy() != pd.Series(b).astype(str).to_numpy()
         for i in np.flatnonzero(diff):
             d = s.index[i].date()
-            cause = classify_revision(d, c)
+            cause = classify_revision(d, c, obar_from)
             row = {"zone": zone, "date": d.isoformat(), "column": c, "sealed": a[i], "tail": b[i]}
             if cause is None:
                 violations.append(f"{zone} {d} {c}: sealed {a[i]!r} vs tail {b[i]!r} (outside the edge rule)")
@@ -347,6 +376,17 @@ def tail_end(root: Path) -> date | None:
     return d if d and d > record.CERTIFIED_THROUGH else None
 
 
+def _fetch_day_file(d: date, ncei_dir: Path, listings: dict[str, dict]) -> Path | None:
+    """Download NCEI's per-day file for ``d`` (final, else preliminary) into ``ncei_dir``; None if unlisted."""
+    from mhw.fetch import ncei_update
+    ym = d.strftime("%Y%m")
+    if ym not in listings:
+        listings[ym] = ncei_update.fetch_listing(ym)
+    av = listings[ym].get(d, {})
+    name = av.get("final") or av.get("preliminary")
+    return ncei_update.download(name, ncei_dir) if name else None
+
+
 def gate_new_days(root: Path, release: Path, through: date) -> dict:
     """Gates (a) footprint cells, (b) OISST version, (c) new global outage days, over the new days."""
     import xarray as xr
@@ -390,14 +430,21 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
     ncei_dir = root / "data" / "incoming" / "ncei_daily"
     log_p = root / "version_log.json"
     seen = json.loads(log_p.read_text()) if log_p.exists() else {}
+    listings: dict[str, dict] = {}
     for d in new_days:
         key = d.strftime("%Y%m%d")
         cands = sorted(ncei_dir.glob(f"oisst-avhrr-v02r01.{key}*.nc"))
+        if not cands and key in seen:
+            out["version_checked"] += 1
+            continue
         if not cands:
-            if key in seen:
-                out["version_checked"] += 1
-                continue
-            raise TailStop(f"no per-day NCEI file held for {d.date()} and no earlier version check on record")
+            # A new day already held in the frozen inputs (the release's current-year files run past the
+            # certified end, to 2026-09-30) has no per-day file here: fetch it from NCEI for the check.
+            got = _fetch_day_file(d.date(), ncei_dir, listings)
+            if got is None:
+                raise TailStop(f"no per-day NCEI file held or listed for {d.date()} and no earlier version "
+                               "check on record")
+            cands = [got]
         for p in cands:
             with xr.open_dataset(p) as ds:
                 bad = check_oisst_attrs(dict(ds.attrs))
@@ -410,11 +457,9 @@ def gate_new_days(root: Path, release: Path, through: date) -> dict:
     return out
 
 
-def run_engine(root: Path, release: Path, start: date, through: date, python: str) -> dict:
-    """Fresh detection over start…through for all 12 products with the frozen D1F code and policy."""
+def engine_env(root: Path, release: Path, through: date) -> dict:
+    """The frozen D1F run environment: frozen source copy, policy dirs from the release payload, tail end."""
     payload = release / "payload"
-    for sub in ("states_grid", "aggregates_region", "risk"):
-        shutil.rmtree(root / "data" / "derived" / sub, ignore_errors=True)
     env = dict(os.environ)
     env.update({
         "PYTHONPATH": str(root / "src"), "PYTHONDONTWRITEBYTECODE": "1", "MHW_FROZEN_INPUTS": "1",
@@ -424,6 +469,14 @@ def run_engine(root: Path, release: Path, start: date, through: date, python: st
         "MHW_D1F_FOOTPRINT_DIR": str(payload / "policy" / "D1F-footprint"),
     })
     env.pop("MHW_EXEC_RECORD", None)
+    return env
+
+
+def run_engine(root: Path, release: Path, start: date, through: date, python: str) -> dict:
+    """Fresh detection over start…through for all 12 products with the frozen D1F code and policy."""
+    for sub in ("states_grid", "aggregates_region", "risk"):
+        shutil.rmtree(root / "data" / "derived" / sub, ignore_errors=True)
+    env = engine_env(root, release, through)
     (root / "logs").mkdir(exist_ok=True)
     t0 = datetime.now(timezone.utc)
     for z in PRODUCTS:
@@ -439,33 +492,50 @@ def run_engine(root: Path, release: Path, start: date, through: date, python: st
             "engine_seconds": round((datetime.now(timezone.utc) - t0).total_seconds())}
 
 
-def build_coverage(root: Path) -> None:
-    """Coverage sidecars for every product from the run's own state stores (per store, concatenated)."""
-    import xarray as xr
-    sys.path.insert(0, str(root / "src"))
-    from mhw.states.aggregates import _load_mask_weights, coverage_daily
-    out_dir = root / "out" / "coverage_daily"
-    shutil.rmtree(root / "out", ignore_errors=True)
-    out_dir.mkdir(parents=True)
-    for z in PRODUCTS:
-        frames = []
-        for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_*.zarr")):
-            ds = xr.open_zarr(str(p), consolidated=False)
-            mask, weights = _load_mask_weights(z, ds["lat"].values, ds["lon"].values)
-            frames.append(coverage_daily(ds, mask, weights))
-            ds.close()
-        cov = pd.concat(frames, ignore_index=True).sort_values("date").reset_index(drop=True)
-        cov.to_csv(out_dir / f"coverage_daily_{z}.csv", index=False)
+_COVERAGE_CODE = r"""
+import sys, shutil
+from pathlib import Path
+import pandas as pd, xarray as xr
+from mhw.states.aggregates import _load_mask_weights, coverage_daily
+root = Path(sys.argv[1]); products = sys.argv[2].split(",")
+out_dir = root / "out" / "coverage_daily"
+shutil.rmtree(root / "out", ignore_errors=True)
+out_dir.mkdir(parents=True)
+for z in products:
+    frames = []
+    for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_[0-9]*.zarr")):
+        ds = xr.open_zarr(str(p), consolidated=False)
+        mask, weights = _load_mask_weights(z, ds["lat"].values, ds["lon"].values)
+        frames.append(coverage_daily(ds, mask, weights))
+        ds.close()
+    cov = pd.concat(frames, ignore_index=True).sort_values("date").reset_index(drop=True)
+    cov.to_csv(out_dir / f"coverage_daily_{z}.csv", index=False)
+"""
+
+
+def build_coverage(root: Path, release: Path, through: date, python: str) -> None:
+    """Coverage sidecars for every product from the run's own state stores, computed in the frozen
+    environment (same source copy, policy and masks as the engine) so the footprint check applies."""
+    (root / "logs").mkdir(exist_ok=True)
+    with open(root / "logs" / "coverage.log", "w") as lf:
+        r = subprocess.run([python, "-c", _COVERAGE_CODE, str(root), ",".join(PRODUCTS)], cwd=root,
+                           env=engine_env(root, release, through), stdout=lf, stderr=subprocess.STDOUT)
+    if r.returncode != 0:
+        tail = (root / "logs" / "coverage.log").read_text().splitlines()[-20:]
+        raise TailStop(f"coverage build failed (rc={r.returncode}):\n" + "\n".join(tail))
 
 
 def gate_against_record(root: Path, record_dir: Path) -> tuple[list[dict], dict]:
     """Aggregates and coverage of the tail run vs the sealed record over the certified period."""
     revisions: list[dict] = []
     violations: list[str] = []
+    windows: dict[str, str] = {}
     for z in PRODUCTS:
         s = pd.read_parquet(record_dir / "aggregates_region" / f"region_daily_{z}.parquet")
         t = pd.read_parquet(root / "data" / "derived" / "aggregates_region" / f"region_daily_{z}.parquet")
-        rev, bad = compare_frames(s, t, z)
+        of = onset_revise_from(record_dir, z)
+        windows[z] = of.isoformat()
+        rev, bad = compare_frames(s, t, z, obar_from=of)
         revisions += rev
         violations += bad
         cs = pd.read_csv(record_dir / "coverage_daily" / f"coverage_daily_{z}.csv")
@@ -500,7 +570,7 @@ def gate_against_record(root: Path, record_dir: Path) -> tuple[list[dict], dict]
     if violations:
         raise TailStop("the tail run does not reproduce the sealed record:\n  " + "\n  ".join(violations[:25])
                        + (f"\n  … {len(violations) - 25} more" if len(violations) > 25 else ""))
-    return revisions, {"edge_revisions": len(revisions)}
+    return revisions, {"edge_revisions": len(revisions), "obar_revise_from": windows}
 
 
 def census(root: Path, through: date) -> pd.DataFrame:
@@ -508,7 +578,7 @@ def census(root: Path, through: date) -> pd.DataFrame:
     import xarray as xr
     rows = []
     for z in LEAVES:
-        for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_*.zarr")):
+        for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_[0-9]*.zarr")):
             ds = xr.open_zarr(str(p), consolidated=False)
             t = pd.DatetimeIndex(ds.time.values).normalize()
             sel = (t > pd.Timestamp(record.CERTIFIED_THROUGH)) & (t <= pd.Timestamp(through))
@@ -538,7 +608,7 @@ def publish(root: Path, publish_dir: Path, meta: dict, flags: pd.DataFrame, runs
                         tmp / "aggregates_region" / f"region_daily_{z}.parquet")
         shutil.copyfile(root / "out" / "coverage_daily" / f"coverage_daily_{z}.csv",
                         tmp / "coverage_daily" / f"coverage_daily_{z}.csv")
-        for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_*.zarr")):
+        for p in sorted((root / "data" / "derived" / "states_grid").glob(f"states_{z}_[0-9]*.zarr")):
             end = p.name.rsplit("_", 1)[1].replace(".zarr", "")
             if end > record.CERTIFIED_THROUGH.isoformat():
                 shutil.copytree(p, tmp / "states_grid" / p.name)
@@ -589,7 +659,7 @@ def run(root: Path, release: Path, record_dir: Path, publish_dir: Path, *, throu
         _log("engine")
         meta["gates"]["engine"] = run_engine(root, release, start, end, python)
         _log("coverage")
-        build_coverage(root)
+        build_coverage(root, release, end, python)
         _log("gate against the sealed record")
         revisions, g = gate_against_record(root, record_dir)
         meta["gates"]["record"] = g
@@ -613,6 +683,13 @@ def run(root: Path, release: Path, record_dir: Path, publish_dir: Path, *, throu
         meta["status"] = "stopped"
         meta["reason"] = str(e)
         _log(f"STOPPED: {e}")
+        (root / "LAST_STOP.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
+        return meta
+    except Exception as e:   # any other failure is also a stop: nothing is published
+        meta["status"] = "stopped"
+        meta["reason"] = f"{type(e).__name__}: {e}"
+        meta["traceback"] = traceback.format_exc()
+        _log(f"STOPPED (error): {type(e).__name__}: {e}")
         (root / "LAST_STOP.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
         return meta
 
