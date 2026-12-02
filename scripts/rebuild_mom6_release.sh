@@ -20,6 +20,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; PROJECT_DIR="$(dirna
 VENV="${VENV:-$HOME/dev/climate_iastate/.venv/bin}"
 export PYTHONPATH="$PROJECT_DIR/src"
 END="${END:-2025}"
+# Phase control: SKIP_OCEANHEALTH=1 runs the temperature products only (needs btm_temp);
+# ONLY_OCEANHEALTH=1 runs just the ocean-health products (needs sob/btm_o2/btm_htotal).
+SKIP_OH="${SKIP_OCEANHEALTH:-0}"; ONLY_OH="${ONLY_OCEANHEALTH:-0}"
 log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 
 for f in btm_temp sob btm_o2 btm_htotal; do
@@ -28,7 +31,8 @@ for f in btm_temp sob btm_o2 btm_htotal; do
 done
 "$VENV/python" -c "from mhw.bottom.sources import MOM6_NEP, MOM6_RELEASE; print('release', MOM6_RELEASE); print('btm_temp ->', MOM6_NEP.opendap_url)"
 
-log "=== MOM6 rebuild, release per sources.py, end=${END} ==="
+log "=== MOM6 rebuild, release per sources.py, end=${END} (skip_oh=$SKIP_OH only_oh=$ONLY_OH) ==="
+if [ "$ONLY_OH" != "1" ]; then
 for region in sebs nbs slope; do
     log "[mom6_nep/${region}] annual + monthly + survey replicate"
     "$VENV/mhw-build-coldpool-model" --source mom6_nep --region "$region" --end "$END" || log "WARN annual $region"
@@ -48,6 +52,8 @@ for region in sebs nbs; do
     log "[mom6_nep/${region}] kriged cold-pool area"
     "$VENV/mhw-build-kriged-area" --source mom6_nep --region "$region" || log "WARN kriged $region"
 done
+fi
+if [ "$SKIP_OH" != "1" ]; then
 for region in sebs nbs goa ai; do
     log "[ocean-health salinity/${region}]"
     "$VENV/mhw-build-ocean-health" --variable salinity --source mom6_nep --region "$region" --start 1993 --end "$END" || log "WARN salinity $region"
@@ -58,12 +64,15 @@ for region in sebs nbs; do
         "$VENV/mhw-build-ocean-health" --variable "$v" --source mom6_nep --region "$region" --start 1993 --end "$END" || log "WARN $v $region"
     done
 done
+fi
+if [ "$ONLY_OH" != "1" ]; then
 for region in sebs nbs goa chukchi beaufort; do
     log "[oisst shelf-surface/${region}]"
     "$VENV/mhw-build-shelf-surface" --region "$region" || log "WARN shelf-surface $region"
 done
 log "[arctic] depth profile (fixed 2014-2024 window)"
 "$VENV/mhw-build-arctic-profile" || log "WARN arctic profile"
+fi
 
 log "=== done. Summary of MOM6 product year ranges ==="
 "$VENV/python" - <<'EOF'
