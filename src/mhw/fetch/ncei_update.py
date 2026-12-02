@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import urllib.error
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
@@ -89,8 +90,17 @@ def window_days(today: date, lookback: int) -> list[date]:
 # IO
 # ---------------------------------------------------------------------------
 def fetch_listing(yyyymm: str) -> dict[date, dict[str, str]]:
-    with urllib.request.urlopen(f"{NCEI_BASE}/{yyyymm}/", timeout=60) as r:
-        return parse_listing(r.read().decode())
+    """Directory listing for one month; a month NCEI has not created yet (HTTP 404) is simply
+    empty — e.g. on the 1st–3rd of a month before the first preliminary day is posted. Any other
+    HTTP/network error still raises, so the run stops rather than silently skipping a month.
+    (2026-12-02: the 202612/ directory returned 404 and stopped the nightly run.)"""
+    try:
+        with urllib.request.urlopen(f"{NCEI_BASE}/{yyyymm}/", timeout=60) as r:
+            return parse_listing(r.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        raise
 
 
 def download(name: str, ncei_dir: Path) -> Path:

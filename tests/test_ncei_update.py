@@ -69,3 +69,25 @@ def test_end_to_end_prelim_then_final_then_new_year(tmp_path):
     with xr.open_dataset(raw / "oisst_nbs_2027.nc") as ds:
         assert len(ds.time) == 1 and np.array_equal(ds.lon.values, LON_CACHE)
     assert load_prelim(raw) == {date(2027, 1, 1)}
+
+
+def test_fetch_listing_treats_missing_month_dir_as_empty(monkeypatch):
+    """NCEI creates <yyyymm>/ only once the first preliminary day is posted; a 404 for that month must
+    yield an empty listing (not stop the nightly run), while any other HTTP error still raises."""
+    import io
+    import urllib.error
+    import urllib.request
+
+    from mhw.fetch import ncei_update
+
+    def _raise(code):
+        def _open(url, timeout=60):
+            raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b""))
+        return _open
+
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(404))
+    assert ncei_update.fetch_listing("202612") == {}
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(500))
+    import pytest
+    with pytest.raises(urllib.error.HTTPError):
+        ncei_update.fetch_listing("202612")
