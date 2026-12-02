@@ -402,11 +402,13 @@ def render() -> None:
             st.markdown(coverage_legend_html(), unsafe_allow_html=True)
 
             _cards = [
-                kpi_card("Latest AO", f"{float(ao_df['ao'].iloc[-1]):.3f}", SLATE),
+                kpi_card("Latest AO", f"{float(ao_df['ao'].iloc[-1]):.3f}", SLATE,
+                         sub=pd.Timestamp(ao_df["date"].iloc[-1]).strftime("%d %b %Y")),
                 kpi_card("Mean AO (window)", f"{float(ao_win['ao'].mean()):.3f}", SLATE),
             ]
             if pdo_df is not None and not pdo_df.empty:
-                _cards.append(kpi_card("Latest PDO", f"{float(pdo_df['pdo'].iloc[-1]):.3f}", SLATE))
+                _cards.append(kpi_card("Latest PDO", f"{float(pdo_df['pdo'].iloc[-1]):.3f}", SLATE,
+                                       sub=pd.Timestamp(pdo_df["date"].iloc[-1]).strftime("%b %Y")))
             if agg_win is not None and not agg_win.empty:
                 _cards.append(kpi_card("MHW event days",
                               f"{int(((agg_win['area_frac'] > AREA_THRESH) & agg_win['eligible']).sum())}",

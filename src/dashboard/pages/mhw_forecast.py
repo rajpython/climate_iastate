@@ -435,7 +435,8 @@ def render() -> None:
     footer(
         cfg["citation"] + " Forecast: NOAA PSL experimental Marine Heatwave Outlook "
         "(Jacox et al. 2022). Zonal means are area-weighted (cos-lat × cell coverage) over the "
-        "AFSC ESR polygons.",
+        "AFSC ESR polygons. Refresh: PSL issues a new initialization monthly; the board checks "
+        "for it daily (15:30 UTC) and shows the latest available.",
         guide_url="/marine_heatwave_guide")
 
 

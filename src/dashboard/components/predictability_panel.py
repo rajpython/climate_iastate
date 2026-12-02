@@ -251,15 +251,15 @@ def main() -> None:
     st.subheader("Index summary")
     c1, c2, c3, c4 = st.columns(4)
     latest_ao = ao_win["ao"].iloc[-1]
-    c1.metric("Latest AO", f"{latest_ao:.3f}", delta=None,
-              help="Positive: strong polar vortex (cooler Arctic, milder mid-latitudes)")
+    c1.metric(f"Latest AO ({pd.Timestamp(ao_win['date'].iloc[-1]):%d %b %Y})", f"{latest_ao:.3f}",
+              delta=None, help="Positive: strong polar vortex (cooler Arctic, milder mid-latitudes)")
 
     mean_ao = ao_win["ao"].mean()
     c2.metric("Mean AO (window)", f"{mean_ao:.3f}")
 
     if pdo_win is not None and not pdo_win.empty:
         latest_pdo = pdo_win["pdo"].iloc[-1]
-        c3.metric("Latest PDO", f"{latest_pdo:.3f}",
+        c3.metric(f"Latest PDO ({pd.Timestamp(pdo_win['date'].iloc[-1]):%b %Y})", f"{latest_pdo:.3f}",
                   help="Positive: warm NE Pacific; Negative: cool NE Pacific")
     else:
         c3.metric("Latest PDO", "—")

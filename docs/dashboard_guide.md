@@ -36,7 +36,7 @@ Two indicator areas are implemented today:
 
 - **Aleutian Islands — Bottom Temperature & Catch.** Like the Gulf, the Aleutian shelf has no
   cold pool, so it surfaces the official AFSC survey bottom temperature (region-wide and by
-  Western / Central / Eastern Aleutian subarea, 1991–2024), validated against CEFI MOM6 NEP at
+  Western / Central / Eastern Aleutian subarea, 1994–2026), validated against CEFI MOM6 NEP at
   the survey hauls, plus catch–environment relationships for the chain's key species (Atka
   mackerel, Pacific ocean perch, Pacific cod). MOM6-only, labelled less-validated.
 

@@ -268,7 +268,7 @@ shelf measurement — no deep water is involved.
   done and processed.
 - **It has gaps** — notably **2020**, when the survey was cancelled (COVID), so there is
   simply no observed value that year.
-- **Coverage: 1982–2025.**
+- **Coverage: 1982–2026** (Southeastern Bering, annual; Northern Bering 2010–2025, sporadic).
 
 ### Ways 2 & 3 — MODELS: two computer simulations of the ocean
 A "model" here is not a guess — it is a detailed **physics simulation of the ocean**,
@@ -552,7 +552,7 @@ All three sources are public and free. Brief attributions:
 - **Observed cold-pool *area* index** — NOAA Alaska Fisheries Science Center (AFSC),
   `afsc-gap-products/coldpool` (Zenodo DOI 10.5281/zenodo.16915337). The official ≤ 2 °C
   area index, spatially interpolated from the survey onto a standardized grid (Eastern and
-  Northern Bering, 1982–2025; no 2020 survey).
+  Northern Bering, 1982–2026; no 2020 survey).
 - **Per-haul survey temperatures** (for model validation) — the same AFSC bottom-trawl surveys,
   read from NOAA's **FOSS** REST API (`apps-st.fisheries.noaa.gov/ods/foss/…`). FOSS is the
   current operational copy of the survey database; its per-haul temperatures are identical to
@@ -707,7 +707,8 @@ Chukchi shelf: Pacini et al. 2019, see References.)*
 ## 10. Limitations (please read before quoting numbers)
 
 - **No source is real-time.** The survey is annual and only available after each summer is
-  processed; the models are hindcasts running through 2024. This page shows **recent
+  processed; the models are hindcasts (Bering10K through August 2024, MOM6 NEP10k through
+  mid-2025). This page shows **recent
   history**, not today's ocean.
 - **Two kinds of model number, don't mix them.** The *full-shelf* model view (≤ 200 m) is
   bigger than the survey footprint, so its raw area and bottom temperature run warm/large
@@ -838,9 +839,9 @@ authoritative source for current coverage and planned work.
 
 | Region | Survey (observed) | Bering10K ROMS | MOM6 NEP (CEFI) |
 |---|---|---|---|
-| Gulf of Alaska (GOA) | ✓ 1990–2025 (biennial) | — | ✓ 1993–2025 |
-| Southeastern Bering Sea (SEBS) | ✓ 1982–2025 (annual) | ✓ 1970–2024 | ✓ 1993–2025 |
-| Northern Bering Sea (NBS) | ~ 2010–2023 (sporadic) | ✓ 1970–2024 | ✓ 1993–2025 |
+| Gulf of Alaska (GOA) | ✓ 1993–2025 (biennial) | — | ✓ 1993–2025 |
+| Southeastern Bering Sea (SEBS) | ✓ 1982–2026 (annual) | ✓ 1970–2024 | ✓ 1993–2025 |
+| Northern Bering Sea (NBS) | ~ 2010–2025 (sporadic) | ✓ 1970–2024 | ✓ 1993–2025 |
 | Chukchi Sea | — | ~ 1970–2024 (southern edge only) | ✓ 1993–2025 |
 | Beaufort Sea | — | — | ✓ 1993–2025 |
 
