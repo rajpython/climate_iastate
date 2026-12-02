@@ -316,7 +316,7 @@ confident, and when they *disagree* that gap is a direct measure of uncertainty.
 | Area it covers | Bering Sea / eastern shelf **only** (a regional specialist) | Whole Northeast Pacific — Baja California to the Chukchi (includes Gulf of Alaska + California Current) |
 | Resolution | ~10 km | ~10 km |
 | How often | Weekly | Monthly |
-| Years available | **1970–2024** (cold-pool series shown: 1982–2024) | **1993–2024** (hindcast extends to mid-2025) |
+| Years available | **1970–2024** (cold-pool series shown: 1982–2024) | **1993–2025** (hindcast release r20260701, through December 2025) |
 | Beyond temperature | salinity, currents, sea ice, oxygen, nutrients, plankton | salinity, currents, sea ice, oxygen, nutrients, plankton, carbon/pH |
 | Has a *forecast* version? | No public forecast feed | **Yes** — a seasonal forecast arm (the path to prediction) |
 
@@ -708,7 +708,7 @@ Chukchi shelf: Pacini et al. 2019, see References.)*
 
 - **No source is real-time.** The survey is annual and only available after each summer is
   processed; the models are hindcasts (Bering10K through August 2024, MOM6 NEP10k through
-  mid-2025). This page shows **recent
+  December 2025, release r20260701). This page shows **recent
   history**, not today's ocean.
 - **Two kinds of model number, don't mix them.** The *full-shelf* model view (≤ 200 m) is
   bigger than the survey footprint, so its raw area and bottom temperature run warm/large

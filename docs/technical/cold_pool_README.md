@@ -151,7 +151,7 @@ biases largely cancel over the survey footprint — consistent with Seelanki et 
 - **Full-shelf absolute area/temperature ≠ survey** (bigger footprint). Quote survey-replicated numbers and pattern, not raw full-shelf level.
 - **EBS only.** Bering10K is Bering-only; MOM6 covers the wider NEP (GOA extension is future work).
 - **Cold thresholds get noisy.** At ≤ 0 / −1 °C many years have near-zero area → unstable z-scores/correlations.
-- **MOM6 release pinned** to `r20250912` in `sources.py`; a `latest/` alias exists if a rolling pointer is preferred.
+- **MOM6 release pinned** to `r20260701` in `sources.py` (adopted 2026-12; r20250912 before — a re-run, see docs/change_notes/). A `latest/` alias exists upstream but is deliberately not used.
 
 ---
 

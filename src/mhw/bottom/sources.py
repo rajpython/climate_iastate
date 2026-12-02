@@ -9,6 +9,7 @@ Adding a source (e.g. MOM6 NEP10k) is a new descriptor here — not new code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Mapping
 
 
@@ -81,8 +82,11 @@ BERING10K_K20_CORECFS = BottomSource(
 # --- MOM6 NEP10k (CEFI) — co-presented option ------------------------------------
 # Verified live against the CEFI THREDDS server (2026-06-18). The regridded hindcast
 # carries bottom temperature as `btm_temp` (long_name "Bottom Temperature", deg C) —
-# NOT `tob` as earlier guessed. Latest release r20250912 covers 1993-01..2025-06 (390
-# monthly steps), i.e. *fresher* than the Bering10K hindcast (~2024-08). The `regrid`
+# NOT `tob` as earlier guessed. Release r20260701 (adopted 2026-12) covers 1993-01..2025-12 (396
+# monthly steps); it is a RE-RUN of the superseded r20250912 (1993-01..2025-06), not an extension —
+# overlapping months differ (EBS mean |d| ~0.1 degC, Chukchi cells up to 12 degC; see
+# docs/change_notes/2026-12-mom6-hindcast-release-r20260701.md), so every MOM6 product was rebuilt
+# from 1993. Still *fresher* than the Bering10K hindcast (~2024-08). The `regrid`
 # product is on a REGULAR lat/lon grid (lat=815, lon=341), so — unlike Bering10K's
 # curvilinear rho-grid — lat/lon here are 1-D. Domain spans Baja→Chukchi (lat 10.8..80.7°N,
 # lon 156.9..255°E), i.e. GOA + EBS + Chukchi, verified live 2026-06-21. The forecast arm is
@@ -94,20 +98,32 @@ BERING10K_K20_CORECFS = BottomSource(
 #   NOTE: loader.load_bottom_temp assumes 2-D curvilinear lat/lon (it unpacks
 #   lat.dims -> (y, x)); this rectilinear product needs a 1-D-coord branch in the
 #   loader before it will open. A `latest/` alias folder also exists alongside the
-#   dated releases if a rolling pointer is preferred over the pinned r20250912.
+#   dated releases if a rolling pointer is preferred over the pinned release (we pin on purpose:
+#   a silent re-run under `latest/` would move published numbers without a change note).
 # MOM6 NEP serves ONE regridded file per variable under this release directory; the file/var
 # names were enumerated live from the THREDDS catalog (2026-07-02). Bottom fields confirmed
 # present: btm_temp, sob (Sea Water Salinity at Sea Floor, psu), btm_o2 (bottom oxygen),
 # btm_htotal (bottom H+ -> pH), btm_co3_sol_arag (aragonite saturation carbonate).
+MOM6_RELEASE = "r20260701"
+MOM6_SPAN = "199301-202512"
 _MOM6_BASE = (
     "https://psl.noaa.gov/thredds/dodsC/Projects/CEFI/regional_mom6/cefi_portal/"
-    "northeast_pacific/full_domain/hindcast/monthly/regrid/r20250912/"
+    f"northeast_pacific/full_domain/hindcast/monthly/regrid/{MOM6_RELEASE}/"
 )
+# Optional local mirror of the pinned release files (same filenames, downloaded once from the
+# THREDDS fileServer). Used when present so a rebuild does not depend on OPeNDAP availability
+# (PSL rate-limits with HTTP 429). Being the same pinned release, results are identical.
+_MOM6_LOCAL_DIR = Path(__file__).resolve().parents[3] / "data" / "raw" / "mom6_nep"
 
 
 def _mom6_url(prefix: str) -> str:
-    """Full OPeNDAP URL for one MOM6 NEP hindcast variable file (regrid, r20250912)."""
-    return f"{_MOM6_BASE}{prefix}.nep.full.hcast.monthly.regrid.r20250912.199301-202506.nc"
+    """Path/URL for one MOM6 NEP hindcast variable file of the pinned release (regrid).
+
+    A local mirror under data/raw/mom6_nep/ wins when the file is there; otherwise OPeNDAP.
+    """
+    fname = f"{prefix}.nep.full.hcast.monthly.regrid.{MOM6_RELEASE}.{MOM6_SPAN}.nc"
+    local = _MOM6_LOCAL_DIR / fname
+    return str(local) if local.is_file() else f"{_MOM6_BASE}{fname}"
 
 
 MOM6_NEP = BottomSource(
@@ -120,7 +136,7 @@ MOM6_NEP = BottomSource(
     time_coord="time",
     drop_vars=(),
     cadence="monthly",
-    period="1993-01..2025-06 hindcast (release r20250912); forecast arm not yet released",
+    period=f"1993-01..2025-12 hindcast (release {MOM6_RELEASE}); forecast arm not yet released",
     lagged=True,
     notes=(
         "Regular lat/lon grid (815x341), already rectilinear. btm_temp = Bottom "

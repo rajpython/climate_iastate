@@ -41,7 +41,8 @@ def test_resolve_variable_temp_is_default():
 def test_resolve_variable_salinity_uses_own_file():
     var, url = resolve_variable(MOM6_NEP, "salinity")
     assert var == "sob"
-    assert url.endswith("sob.nep.full.hcast.monthly.regrid.r20250912.199301-202506.nc")
+    from mhw.bottom.sources import MOM6_RELEASE, MOM6_SPAN
+    assert url.endswith(f"sob.nep.full.hcast.monthly.regrid.{MOM6_RELEASE}.{MOM6_SPAN}.nc")
 
 
 def test_resolve_variable_unknown_raises():

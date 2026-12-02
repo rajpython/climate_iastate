@@ -35,7 +35,7 @@ MODEL_DIR = ROOT / "data" / "derived" / "cold_pool"
 # Modelled-source id -> user-facing source label (parquet filename is built per region).
 _MODEL_LABELS = {
     "bering10k": "Bering10K ROMS (modelled, shelf domain)",
-    "mom6_nep":  "MOM6 NEP10k (modelled, shelf domain; CEFI hindcast release r20250912, 1993-01..2025-06)",
+    "mom6_nep":  "MOM6 NEP10k (modelled, shelf domain; CEFI hindcast release r20260701, 1993-01..2025-12)",
 }
 
 _MODEL_NOTE = (
