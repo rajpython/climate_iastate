@@ -42,6 +42,9 @@ BOARD_PYTHON="${BOARD_PYTHON:-$PROJECT_DIR/.venv/bin/python}"          # driver 
 LOOKBACK_DAYS="${LOOKBACK_DAYS:-60}"
 VM="${VM:-ubuntu@3.137.98.10}"
 VM_DIR="${VM_DIR:-/opt/iastate-ai/projects/mhw}"
+# Key for the push. cron has no ssh-agent and ~/.ssh/config maps Host * to a different key, so the
+# 2026-12-01 14:25Z cron push failed "Permission denied (publickey)"; name the Lightsail key explicitly.
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/LightsailDefaultKey-us-east-2.pem}"
 
 log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 
@@ -100,5 +103,6 @@ fi
 # in atomically, so the live board never reads a half-copied tail. AppleDouble files excluded.
 log "Pushing to $VM:$VM_DIR/data/record/mhw-tail.incoming/ …"
 rsync -az --delete --exclude '._*' --exclude '.DS_Store' \
+    -e "ssh -i $SSH_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30" \
     "$PUBLISH_DIR/" "$VM:$VM_DIR/data/record/mhw-tail.incoming/"
 log "=== Push complete (through $THROUGH). Adoption on the VM at its next tail_adopt run. ==="
