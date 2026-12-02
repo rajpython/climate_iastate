@@ -42,7 +42,7 @@ MODEL_COLORS = {
 # Full official names + attribution — use ONCE, on first mention in a page's initial description.
 MODEL_FULL_NAMES = {
     "Bering10K ROMS": "Bering10K ROMS (NOAA PMEL / UW — ACLIM hindcast B10K-K20_Level2_CORECFS)",
-    "MOM6 NEP10k": "CEFI MOM6-COBALT-NEP10k v1.0 (NOAA GFDL)",
+    "MOM6 NEP10k": "CEFI MOM6-COBALT-NEP10k v1.0 (NOAA GFDL; hindcast release r20250912)",
 }
 
 

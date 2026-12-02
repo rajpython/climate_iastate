@@ -444,6 +444,7 @@ def render(group: str = "bering") -> None:
 
     footer("Models: <b>Bering10K ROMS</b> (NOAA PMEL / UW — ACLIM hindcast "
            "<code>B10K-K20_Level2_CORECFS</code>) · <b>CEFI MOM6-COBALT-NEP10k v1.0</b> (NOAA GFDL; "
-           "Drenkard et&nbsp;al., GMD 18:5245, 2025) — compared to the observed cold-pool index (NOAA AFSC "
+           "Drenkard et&nbsp;al., GMD 18:5245, 2025; hindcast release <code>r20250912</code>, 1993-01..2025-06) — "
+           "compared to the observed cold-pool index (NOAA AFSC "
            "<code>afsc-gap-products/coldpool</code>, Zenodo 10.5281/zenodo.16915337). All lagged "
            "(recent-historical), not near-real-time.")
