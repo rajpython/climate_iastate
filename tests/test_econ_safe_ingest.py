@@ -94,3 +94,14 @@ def test_discover_files_prefix_glob_and_overlap_guard(tmp_path):
         _check_disjoint_years([pd.read_csv(p) for p in found2], found2, r.code)
     with pytest.raises(FileNotFoundError):
         discover_files(get_report("gfsafe002"), tmp_path)   # nothing for that code, registry file absent
+
+
+def test_dedupe_rows_drops_exact_copies_and_keeps_first_key_clash(capsys):
+    from mhw.econ.ingest_safe import dedupe_rows
+    r = get_report("gfsafe011")
+    df = pd.DataFrame({"year": [2023, 2023, 2023, 2024], "area_code": ["GOA"] * 4,
+                       "fleet": ["Jig", "Jig", "Jig", "Jig"], "vessels": [5, 5, 5, 6],
+                       "exvesvalpervessel_k": [413.07, 413.07, 413.01, 400.0]})
+    out = dedupe_rows(df, r)
+    assert len(out) == 2 and out.loc[out.year == 2023, "exvesvalpervessel_k"].iloc[0] == 413.07
+    assert "GFSAFE011" in capsys.readouterr().out

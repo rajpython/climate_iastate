@@ -124,7 +124,25 @@ def read_report(report: EconReport, exports_dir: Path = EXPORTS_DIR) -> pd.DataF
     if len(frames) > 1:
         _check_disjoint_years(frames, paths, report.code)
     raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
-    return tidy_report(raw, report)
+    return dedupe_rows(tidy_report(raw, report), report)
+
+
+def dedupe_rows(df: pd.DataFrame, report: EconReport) -> pd.DataFrame:
+    """Drop exact duplicate rows, then keep the first row per (year, area, dimensions) key.
+
+    AKFIN's GFSAFE011 table shipped every 2009–2024 row twice in the 2026 vintage (exact copies,
+    plus three 2023 keys that differ only in the last decimal of value-per-vessel). Exact copies
+    are always safe to drop; a remaining key clash is reported so it is visible in the ingest log,
+    and the first row is kept rather than summed (these are levels, not increments)."""
+    n0 = len(df)
+    out = df.drop_duplicates()
+    key = [c for c in ("year", "area_code") if c in out.columns] + \
+          [c.lower() for c in report.dimensions if c.lower() in out.columns]
+    dup = out.duplicated(key, keep="first") if key else pd.Series(False, index=out.index)
+    if n0 != len(out) or dup.any():
+        print(f"  NOTE {report.code}: dropped {n0 - len(out)} exact duplicate rows"
+              f"{f' and {int(dup.sum())} key duplicates (kept first)' if dup.any() else ''}")
+    return out[~dup].reset_index(drop=True)
 
 
 def save_parquet(df: pd.DataFrame, report: EconReport, out_dir: Path = OUT_DIR) -> Path:
