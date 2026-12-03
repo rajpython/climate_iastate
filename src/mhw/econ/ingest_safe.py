@@ -127,22 +127,45 @@ def read_report(report: EconReport, exports_dir: Path = EXPORTS_DIR) -> pd.DataF
     return dedupe_rows(tidy_report(raw, report), report)
 
 
-def dedupe_rows(df: pd.DataFrame, report: EconReport) -> pd.DataFrame:
-    """Drop exact duplicate rows, then keep the first row per (year, area, dimensions) key.
+def dedupe_rows(df: pd.DataFrame, report: EconReport, rel_tol: float = 1e-3) -> pd.DataFrame:
+    """Drop exact duplicate rows; merge rows that share a key AND agree on every measure to within
+    *rel_tol* (keep first); leave genuine key clashes alone and say so.
 
     AKFIN's GFSAFE011 table shipped every 2009–2024 row twice in the 2026 vintage (exact copies,
     plus three 2023 keys that differ only in the last decimal of value-per-vessel). Exact copies
-    are always safe to drop; a remaining key clash is reported so it is visible in the ingest log,
-    and the first row is kept rather than summed (these are levels, not increments)."""
+    are always safe to drop and near-identical pairs are the same fact twice; anything else is kept
+    because the registry key may be incomplete (e.g. season-keyed crab tables) and summing or
+    dropping would be wrong. The NOTE line makes every case visible in the ingest log."""
     n0 = len(df)
-    out = df.drop_duplicates()
-    key = [c for c in ("year", "area_code") if c in out.columns] + \
-          [c.lower() for c in report.dimensions if c.lower() in out.columns]
-    dup = out.duplicated(key, keep="first") if key else pd.Series(False, index=out.index)
-    if n0 != len(out) or dup.any():
-        print(f"  NOTE {report.code}: dropped {n0 - len(out)} exact duplicate rows"
-              f"{f' and {int(dup.sum())} key duplicates (kept first)' if dup.any() else ''}")
-    return out[~dup].reset_index(drop=True)
+    out = df.drop_duplicates().reset_index(drop=True)
+    # Key = every text column plus year/season (NOT just the registry's dimensions: a report can
+    # carry a text column the registry does not model, e.g. GFSAFE012's PRODUCT, and two products
+    # with all-zero measures must not be merged). Metadata columns added by tidy_report excluded.
+    meta = {"area_label", "report_id", "family"}
+    key = [c for c in ("year", "season") if c in out.columns] + \
+          [c for c in out.columns if out[c].dtype == object and c not in meta and c not in ("year", "season")]
+    merged = kept = 0
+    if key and out.duplicated(key, keep=False).any():
+        num = [c for c in out.select_dtypes("number").columns if c not in key]
+        def _near(g: pd.DataFrame) -> bool:
+            if len(g) < 2:
+                return False
+            a = g[num].astype(float)
+            span = (a.max() - a.min()).fillna(0.0)
+            scale = a.abs().max().fillna(0.0)
+            return bool((span <= rel_tol * scale + 1e-9).all())
+        flags = out.groupby(key, dropna=False, sort=False).apply(_near)
+        near_keys = set(flags[flags].index)
+        is_dup = out.duplicated(key, keep="first")
+        in_near = pd.MultiIndex.from_frame(out[key]).isin(near_keys) if len(key) > 1 else out[key[0]].isin(near_keys)
+        drop = is_dup & pd.Series(in_near, index=out.index)
+        merged = int(drop.sum())
+        kept = int((is_dup & ~drop).sum())
+        out = out[~drop].reset_index(drop=True)
+    if n0 - len(df.drop_duplicates()) or merged or kept:
+        print(f"  NOTE {report.code}: dropped {n0 - len(df.drop_duplicates())} exact duplicate rows; "
+              f"merged {merged} near-identical key duplicates; kept {kept} genuine key clashes")
+    return out
 
 
 def save_parquet(df: pd.DataFrame, report: EconReport, out_dir: Path = OUT_DIR) -> Path:

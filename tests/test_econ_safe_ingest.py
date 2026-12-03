@@ -105,3 +105,7 @@ def test_dedupe_rows_drops_exact_copies_and_keeps_first_key_clash(capsys):
     out = dedupe_rows(df, r)
     assert len(out) == 2 and out.loc[out.year == 2023, "exvesvalpervessel_k"].iloc[0] == 413.07
     assert "GFSAFE011" in capsys.readouterr().out
+    # a genuine clash (values differ materially) is kept, not merged
+    df2 = pd.DataFrame({"year": [2023, 2023], "area_code": ["GOA"] * 2, "fleet": ["Jig"] * 2,
+                        "vessels": [5, 9], "exvesvalpervessel_k": [413.0, 250.0]})
+    assert len(dedupe_rows(df2, r)) == 2
