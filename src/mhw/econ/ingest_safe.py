@@ -86,14 +86,43 @@ def tidy_report(df: pd.DataFrame, report: EconReport) -> pd.DataFrame:
 # IO / orchestration
 # ---------------------------------------------------------------------------
 
+def discover_files(report: EconReport, exports_dir: Path = EXPORTS_DIR) -> list[Path]:
+    """The CSV export(s) for *report*: every ``<CODE>-*.csv`` in *exports_dir* (AKFIN names exports
+    ``<CODE>-<first year>-<last year>.csv``, so a new vintage lands under a new name and nothing in
+    the registry has to change); falls back to the registry's ``files`` when none match. Multi-part
+    exports (GFSAFE004 is split by an export size limit) are all returned, sorted."""
+    found = sorted(exports_dir.glob(f"{report.code}-*.csv"))
+    if found:
+        return found
+    paths = [exports_dir / f for f in report.files]
+    missing = [p for p in paths if not p.exists()]
+    if missing:
+        raise FileNotFoundError(f"Missing export for {report.code}: {missing[0]}")
+    return paths
+
+
+def _check_disjoint_years(frames: list[pd.DataFrame], paths: list[Path], code: str) -> None:
+    """Multi-file exports must cover disjoint YEAR ranges (a split export). Overlap means a stale
+    vintage sits beside a new one (e.g. ``-2003-2024.csv`` and ``-2003-2025.csv``) — refuse rather
+    than double count; the operator moves the old vintage to a subfolder."""
+    spans = []
+    for f, p in zip(frames, paths):
+        if "YEAR" in f.columns and f["YEAR"].notna().any():
+            spans.append((int(f["YEAR"].min()), int(f["YEAR"].max()), p.name))
+    spans.sort()
+    for (a0, a1, an), (b0, b1, bn) in zip(spans, spans[1:]):
+        if b0 <= a1:
+            raise ValueError(
+                f"{code}: exports {an} ({a0}-{a1}) and {bn} ({b0}-{b1}) overlap in YEAR — a stale "
+                f"vintage is sitting beside a new one; move the old file out of the exports folder.")
+
+
 def read_report(report: EconReport, exports_dir: Path = EXPORTS_DIR) -> pd.DataFrame:
     """Read a report's CSV file(s) (concatenating multi-file exports) and tidy it."""
-    frames = []
-    for fname in report.files:
-        p = exports_dir / fname
-        if not p.exists():
-            raise FileNotFoundError(f"Missing export for {report.code}: {p}")
-        frames.append(pd.read_csv(p))
+    paths = discover_files(report, exports_dir)
+    frames = [pd.read_csv(p) for p in paths]
+    if len(frames) > 1:
+        _check_disjoint_years(frames, paths, report.code)
     raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
     return tidy_report(raw, report)
 

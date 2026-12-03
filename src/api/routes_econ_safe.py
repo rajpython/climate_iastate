@@ -54,10 +54,24 @@ def list_econ_reports():
             dimensions=list(r.dimensions),
             measures=[EconMeasureInfo(col=m.col, label=m.label, units=m.units, kind=m.kind)
                       for m in r.measures],
-            year_span=r.year_span,
+            year_span=_year_span(r),
         )
         for r in SAFE_REPORTS.values()
     ])
+
+
+def _year_span(r) -> str:
+    """Year span from the ingested parquet when present (so a new vintage shows its real years),
+    else the registry's nominal span."""
+    p = SAFE_DIR / f"{r.id}.parquet"
+    if p.exists():
+        try:
+            y = pd.read_parquet(p, columns=["year"])["year"].dropna()
+            if len(y):
+                return f"{int(y.min())}-{int(y.max())}"
+        except Exception:  # noqa: BLE001 — fall back to the registry string
+            pass
+    return r.year_span
 
 
 @router.get("/econ/safe/{report_id}", response_model=EconDataPayload, tags=["Economic SAFE"])

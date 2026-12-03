@@ -77,9 +77,14 @@ The Economic SAFE finalizes with a lag, so refresh once per year when the new vi
 
 **Procedure:**
 
-1. Log in to `reports.psmfc.org/akfin`, run each report above at its full year range, and **export CSV**.
-2. Drop every CSV into `data/raw/akfin_exports/` (gitignored; the `.csv` is the ingest source — the
-   `.numbers` twins Raj also saves are not machine-read).
+1. Open `reports.psmfc.org/akfin` (the Economic SAFE menu is public; the page's `P2001_MAXRPTYR` field
+   shows the latest data year available), run each report above at its full year range, and **export CSV**.
+   Keep AKFIN's default filenames (`<CODE>-<first>-<last>.csv`); the ingest finds exports by the
+   `<CODE>-` prefix, so a new vintage needs no code change.
+2. **Move the previous vintage out first**: `mkdir -p data/raw/akfin_exports/vintage-<year>` and move the
+   old `*.csv`/`*.numbers` there (the ingest refuses overlapping year ranges for the same code rather
+   than double count). Then drop every new CSV into `data/raw/akfin_exports/` (gitignored; the `.csv`
+   is the ingest source — the `.numbers` twins Raj also saves are not machine-read).
 3. Ingest to tidy parquet:
 
    ```bash

@@ -70,3 +70,27 @@ def test_tidy_report_with_suppression():
     out = tidy_report(raw, get_report("gfsafe007"))
     assert out["suppressed"].iloc[0] is True or bool(out["suppressed"].iloc[0])
     assert "percent_val_suppressed" not in out.columns
+
+
+def test_discover_files_prefix_glob_and_overlap_guard(tmp_path):
+    """Exports are found by AKFIN code prefix (a new vintage's filename needs no registry change);
+    a split export with disjoint years is accepted, overlapping vintages are refused."""
+    import pytest
+
+    from mhw.econ.ingest_safe import _check_disjoint_years, discover_files
+
+    r = get_report("gfsafe004")
+    (tmp_path / "GFSAFE004-2003-2009.csv").write_text("YEAR,X\n2003,1\n")
+    (tmp_path / "GFSAFE004-2010-2025.csv").write_text("YEAR,X\n2010,1\n2025,1\n")
+    (tmp_path / "GFSAFE004-2003-2009.numbers").write_text("not a csv")
+    (tmp_path / "GFSAFE001-2003-2025.csv").write_text("YEAR,X\n2003,1\n")
+    found = discover_files(r, tmp_path)
+    assert [p.name for p in found] == ["GFSAFE004-2003-2009.csv", "GFSAFE004-2010-2025.csv"]
+    frames = [pd.read_csv(p) for p in found]
+    _check_disjoint_years(frames, found, r.code)          # disjoint → fine
+    (tmp_path / "GFSAFE004-2010-2024.csv").write_text("YEAR,X\n2010,1\n2024,1\n")   # stale vintage
+    found2 = discover_files(r, tmp_path)
+    with pytest.raises(ValueError, match="overlap"):
+        _check_disjoint_years([pd.read_csv(p) for p in found2], found2, r.code)
+    with pytest.raises(FileNotFoundError):
+        discover_files(get_report("gfsafe002"), tmp_path)   # nothing for that code, registry file absent
