@@ -21,6 +21,7 @@ from api.routes_assistant import router as assistant_router
 from api.routes_coldpool import router as coldpool_router
 from api.routes_econ_safe import router as econ_safe_router
 from api.routes_forecast import router as forecast_router
+from api.routes_freshness import router as freshness_router
 from api.routes_landings import router as landings_router
 from api.routes_oceanhealth import router as oceanhealth_router
 from api.routes_indices import router as indices_router
@@ -79,6 +80,7 @@ app.include_router(landings_router, prefix="/v1", tags=["Landings"])
 app.include_router(econ_safe_router, prefix="/v1", tags=["Economic SAFE"])
 app.include_router(forecast_router, prefix="/v1", tags=["Forecast"])
 app.include_router(assistant_router, prefix="/v1", tags=["Assistant"])
+app.include_router(freshness_router, prefix="/v1", tags=["Operations"])
 
 
 # ---------------------------------------------------------------------------

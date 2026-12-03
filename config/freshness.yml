@@ -1,0 +1,176 @@
+# Data-freshness registry for marine.iastate.ai — one entry per data layer the board serves.
+#
+# Read by `mhw-freshness-check` (src/mhw/ops/freshness.py), which probes each layer's UPSTREAM
+# "latest available" and the BOARD's "latest served", classifies the layer, and writes
+# data/derived/ops/freshness.json (served at /v1/freshness). The human calendar that goes with this
+# file is docs/operations/maintenance_calendar.md.
+#
+# kinds:   continuous  — fed by a cron job; should never be behind by more than `max_lag_days`
+#          periodic    — upstream publishes once a year or so on no fixed date; the checker is the
+#                        reminder, the action is manual/semi-automatic
+#          release     — a dated model/package release; the board pins one and must decide to move
+# probes:  upstream:  {type: ncei_listing|csv_last_date|psl_pdo|psl_forecast_page|afsc_rda|foss_landings|
+#                      akfin_menu|akfin_page_maxyear|cefi_index|github_release|ncei_accession|opendap_time}
+#          board:     {type: api|parquet, ...}
+# compare: date | year | release  (how board vs upstream are compared)
+# season:  free text — when upstream usually posts (drives the calendar doc, not the checker)
+# action:  what to do when BEHIND (runbook section / command)
+
+layers:
+  - id: oisst_tail
+    label: OISST live heatwave tail (NCEI preliminary days)
+    kind: continuous
+    compare: date
+    max_lag_days: 2            # board may trail NCEI's newest file by this many days (producer 14:15Z, adopt 15:00Z)
+    upstream: {type: ncei_listing}
+    board: {type: api, path: /v1/record, field: tail.through}
+    season: daily; NCEI posts the preliminary file 1–3 days after the date; month directory appears on the 1st–3rd
+    action: Mac nightly scripts/tail_nightly.sh (08:15 CST) + VM scripts/tail_adopt.sh (15:00Z); see outputs/tail_nightly.log and outputs/cron.log
+
+  - id: ao
+    label: Arctic Oscillation (CPC daily)
+    kind: continuous
+    compare: date
+    max_lag_days: 1
+    upstream: {type: csv_last_date, url: https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.ao.cdas.z1000.19500101_current.csv, fmt: cpc_ao}
+    board: {type: api, path: /v1/indices/ao, field: "records[-1].date"}
+    season: daily, CPC lags 2–3 days
+    action: VM cron 15:05Z scripts/monthly_indices_refresh.sh (mhw-fetch-indices)
+
+  - id: pdo
+    label: Pacific Decadal Oscillation (PSL monthly)
+    kind: continuous
+    compare: date
+    max_lag_days: 1
+    upstream: {type: psl_pdo, url: https://psl.noaa.gov/pdo/data/pdo.timeseries.sstens.csv}
+    board: {type: api, path: /v1/indices/pdo, field: "records[-1].date"}
+    season: monthly, PSL posts the previous month around the 5th–10th
+    action: VM cron 15:05Z scripts/monthly_indices_refresh.sh (mhw-fetch-indices)
+
+  - id: psl_mhw_forecast
+    label: NOAA PSL marine-heatwave outlook (NMME)
+    kind: continuous
+    compare: month
+    max_lag_days: 1
+    upstream: {type: psl_forecast_page, url: https://psl.noaa.gov/marine-heatwaves/, file: https://downloads.psl.noaa.gov/Datasets/marinehw/NMME_prob90_latest.nc}
+    board: {type: parquet, path: data/derived/psl_mhw/zone_series_trend.parquet, column: init_time, as: month, only_on: vm}
+    season: monthly, new initialization in the first week of the month
+    action: VM cron 15:30Z scripts/psl_mhw_refresh.sh
+
+  - id: afsc_coldpool_sebs
+    label: AFSC cold-pool index, southeastern Bering (coldpool package)
+    kind: periodic
+    compare: year
+    upstream: {type: afsc_rda, url: https://raw.githubusercontent.com/afsc-gap-products/coldpool/main/data/cold_pool_index.rda, year_col: YEAR}
+    board: {type: api, path: "/v1/cold-pool/observed?region=sebs", field: "records[-1].year"}
+    season: after the summer survey, late August–September; GOA/AI in their survey years
+    action: VM cron 2nd of month 16:00Z scripts/bottom_state_refresh.sh (mhw-fetch-coldpool); also check the package CHANGELOG for schema changes (v3.6-1 renamed SUBAREA→AREA_NAME)
+
+  - id: afsc_coldpool_nbs
+    label: AFSC bottom temperature, northern Bering
+    kind: periodic
+    compare: year
+    upstream: {type: afsc_rda, url: https://raw.githubusercontent.com/afsc-gap-products/coldpool/main/data/nbs_mean_temperature.rda, year_col: YEAR}
+    board: {type: api, path: "/v1/cold-pool/observed?region=nbs", field: "records[-1].year"}
+    season: NBS is surveyed in most but not all years; a missing year is not a lag
+    action: as afsc_coldpool_sebs
+
+  - id: afsc_coldpool_goa
+    label: AFSC bottom temperature, Gulf of Alaska
+    kind: periodic
+    compare: year
+    upstream: {type: afsc_rda, url: https://raw.githubusercontent.com/afsc-gap-products/coldpool/main/data/goa_mean_temperature.rda, year_col: YEAR}
+    board: {type: api, path: "/v1/cold-pool/observed?region=goa", field: "records[-1].year"}
+    season: GOA survey in odd years; posted late summer of the survey year
+    action: as afsc_coldpool_sebs
+
+  - id: afsc_coldpool_ai
+    label: AFSC bottom temperature, Aleutian Islands
+    kind: periodic
+    compare: year
+    upstream: {type: afsc_rda, url: https://raw.githubusercontent.com/afsc-gap-products/coldpool/main/data/ai_mean_temperature.rda, year_col: YEAR}
+    board: {type: api, path: "/v1/cold-pool/observed?region=ai", field: "records[-1].year"}
+    season: AI survey in even years; posted late summer of the survey year
+    action: as afsc_coldpool_sebs
+
+  - id: coldpool_package_release
+    label: AFSC coldpool R package release (schema watch)
+    kind: release
+    compare: release
+    upstream: {type: github_release, repo: afsc-gap-products/coldpool}
+    board: {type: constant, value: v3.6-1}    # the schema the fetch code was last verified against
+    season: irregular; usually a release per survey season
+    action: read the release notes; if columns changed, update src/mhw/bottom/regions.py column maps and src/mhw/fetch/coldpool.py, then bump this constant
+
+  - id: foss_landings
+    label: NOAA FOSS commercial landings, Alaska statewide
+    kind: periodic
+    compare: year
+    upstream: {type: foss_landings}
+    board: {type: api, path: /v1/landings/statewide, field: "max(records.year)"}
+    season: NOAA adds the previous calendar year during autumn (Oct–Dec); may revise later
+    action: docker compose exec -T api mhw-fetch-landings-foss && docker compose restart dashboard (runbook §4)
+
+  - id: econ_safe_groundfish
+    label: AKFIN Groundfish Economic SAFE (17 reports)
+    kind: periodic
+    compare: year
+    upstream: {type: akfin_menu, url: "https://reports.psmfc.org/akfin/f?p=501:2001", field: P2001_MAXRPTYR}
+    board: {type: api, path: /v1/econ/safe/reports, field: "max(reports.year_span)"}
+    season: published for the December NPFMC meeting; AKFIN tables usually refreshed mid-November (2026 vintage posted 16 Nov)
+    action: runbook §3 — the headless-browser export (22 CSVs) + mhw-ingest-econ-safe; 2 Dec 2026 run documented in docs/operations/data_refresh_runbook.md
+
+  - id: econ_safe_crab
+    label: AKFIN BSAI Crab Economic SAFE (5 reports)
+    kind: periodic
+    compare: year
+    upstream: {type: akfin_page_maxyear, url: "https://reports.psmfc.org/akfin/f?p=501:950", item: P950_MAX_YEAR}
+    board: {type: parquet, path: data/raw/econ_safe/crsafeexec01.parquet, column: year, only_on: vm}
+    season: Crab Plan Team meets in September; tables refreshed late September
+    action: as econ_safe_groundfish (same export run covers both menus)
+
+  - id: mom6_nep_release
+    label: CEFI MOM6-COBALT-NEP10k hindcast release
+    kind: release
+    compare: release
+    upstream: {type: cefi_index, url: https://psl.noaa.gov/cefi_portal/data_index/cefi_data_indexing.Projects.CEFI.regional_mom6.cefi_portal.northeast_pacific.full_domain.hindcast.json}
+    board: {type: api, path: "/v1/cold-pool/modelled?region=sebs&source=mom6_nep", field: source, regex: "release (r\\d{8})"}
+    season: irregular (r20250912, r20260701 seen); a new release is a RE-RUN — never splice
+    action: compare releases with docs/reviews/mom6_release_compare.py, decide, then scripts/rebuild_mom6_release.sh + change note (docs/change_notes/)
+
+  - id: bering10k_hindcast
+    label: Bering10K ROMS hindcast (ACLIM K20 CORECFS)
+    kind: release
+    compare: date
+    max_lag_days: 0
+    upstream: {type: opendap_time, url: https://data.pmel.noaa.gov/aclim/thredds/dodsC/B10K-K20_Level2_CORECFS_bottom5m_collection.nc, time_var: ocean_time, drop_vars: [s_rho, s_w, Cs_r, Cs_w]}
+    board: {type: api, path: "/v1/cold-pool/modelled?region=sebs&source=bering10k", field: "records[-1].year", as_year_end: true}
+    season: irregular; last extension to 2024-08
+    action: END=<year> bash scripts/rebuild_bottom_models.sh (local) + rsync (runbook §2)
+
+  - id: survey_ctd_ebs
+    label: AFSC survey CTD (salinity/O2/pH) — EBS/NBS accession at NCEI
+    kind: periodic
+    compare: year
+    upstream: {type: ncei_accession, url: https://www.ncei.noaa.gov/data/oceans/archive/arc0221/0286094/, subdir: data/0-data/GAPCTD_EBS}
+    board: {type: api, path: "/v1/ocean-health/observed?region=sebs", field: "records[-1].year"}
+    season: NCEI accession versions appear irregularly, ~1 year after the survey
+    action: mhw-fetch-survey-ctd --region sebs/nbs (local), rsync, restart dashboard; check whether a newer accession version directory exists
+
+  - id: survey_ctd_goa
+    label: AFSC survey CTD — GOA accession at NCEI
+    kind: periodic
+    compare: year
+    upstream: {type: ncei_accession, url: https://www.ncei.noaa.gov/data/oceans/archive/arc0227/0291232/, subdir: data/0-data/GAPCTD_GOA}
+    board: {type: api, path: "/v1/ocean-health/observed?region=goa", field: "records[-1].year"}
+    season: as survey_ctd_ebs
+    action: as survey_ctd_ebs (region goa)
+
+  - id: survey_ctd_ai
+    label: AFSC survey CTD — AI accession at NCEI (2024 file is mislabelled EBS 2023)
+    kind: periodic
+    compare: year
+    upstream: {type: ncei_accession, url: https://www.ncei.noaa.gov/data/oceans/archive/arc0221/0286095/, subdir: data/0-data/GAPCTD_AI, exclude_years: [2024]}   # 2024 dir = mislabelled EBS 2023
+    board: {type: api, path: "/v1/ocean-health/observed?region=ai", field: "records[-1].year"}
+    season: as survey_ctd_ebs
+    action: as survey_ctd_ebs (region ai); verify station coordinates before trusting a new year
