@@ -106,6 +106,10 @@ BERING10K_K20_CORECFS = BottomSource(
 # btm_htotal (bottom H+ -> pH), btm_co3_sol_arag (aragonite saturation carbonate).
 MOM6_RELEASE = "r20260701"
 MOM6_SPAN = "199301-202512"
+# Human-readable span + the ONE release label every API `source` string and page footer must carry
+# (auditor finding 2026-12-03: the ocean-health API and the Arctic footer had drifted from it).
+MOM6_SPAN_HUMAN = f"{MOM6_SPAN[:4]}-{MOM6_SPAN[4:6]}..{MOM6_SPAN[7:11]}-{MOM6_SPAN[11:13]}"   # 1993-01..2025-12
+MOM6_RELEASE_LABEL = f"hindcast release {MOM6_RELEASE}, {MOM6_SPAN_HUMAN}"
 _MOM6_BASE = (
     "https://psl.noaa.gov/thredds/dodsC/Projects/CEFI/regional_mom6/cefi_portal/"
     f"northeast_pacific/full_domain/hindcast/monthly/regrid/{MOM6_RELEASE}/"
@@ -136,7 +140,7 @@ MOM6_NEP = BottomSource(
     time_coord="time",
     drop_vars=(),
     cadence="monthly",
-    period=f"1993-01..2025-12 hindcast (release {MOM6_RELEASE}); forecast arm not yet released",
+    period=f"{MOM6_SPAN_HUMAN} hindcast (release {MOM6_RELEASE}); forecast arm not yet released",
     lagged=True,
     notes=(
         "Regular lat/lon grid (815x341), already rectilinear. btm_temp = Bottom "

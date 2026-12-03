@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from mhw.bottom.regions import BOTTOM_REGIONS
+from mhw.bottom.sources import MOM6_RELEASE, MOM6_RELEASE_LABEL, MOM6_SPAN_HUMAN
 
 ROOT = Path(__file__).resolve().parents[3]
 RAW_DIR = ROOT / "data" / "raw"
@@ -42,8 +43,10 @@ MODEL_COLORS = {
 # Full official names + attribution — use ONCE, on first mention in a page's initial description.
 MODEL_FULL_NAMES = {
     "Bering10K ROMS": "Bering10K ROMS (NOAA PMEL / UW — ACLIM hindcast B10K-K20_Level2_CORECFS)",
-    "MOM6 NEP10k": "CEFI MOM6-COBALT-NEP10k v1.0 (NOAA GFDL; hindcast release r20260701)",
+    "MOM6 NEP10k": f"CEFI MOM6-COBALT-NEP10k v1.0 (NOAA GFDL; {MOM6_RELEASE_LABEL})",
 }
+# Footer fragment (HTML) — identical wording on every page that shows MOM6 NEP10k data.
+MOM6_FOOTER_RELEASE = f"hindcast release <code>{MOM6_RELEASE}</code>, {MOM6_SPAN_HUMAN}"
 
 
 def region_label(region_id: str) -> str:

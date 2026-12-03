@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Query
 from api.schema import OceanHealthPayload, OceanHealthRecord
 from mhw.bottom.oceanhealth import OBS_PRODUCT_FETCH, VARIABLES, resolve_observed
 from mhw.bottom.regions import BOTTOM_REGIONS
+from mhw.bottom.sources import MOM6_RELEASE_LABEL
 
 router = APIRouter()
 
@@ -32,7 +33,7 @@ MODEL_DIR = ROOT / "data" / "derived" / "ocean_health"
 
 # Model-source id -> user-facing label. Only sources that carry the variable are valid (checked
 # at build time via BottomSource.variables); salinity is currently MOM6-only.
-_MODEL_LABELS = {"mom6_nep": "MOM6 NEP10k (CEFI, modelled)"}
+_MODEL_LABELS = {"mom6_nep": f"MOM6 NEP10k (CEFI, modelled; {MOM6_RELEASE_LABEL})"}
 
 # Human note per observed product. Both are AFSC bottom-trawl survey, annual, summer, lagged.
 _OBS_NOTE = {

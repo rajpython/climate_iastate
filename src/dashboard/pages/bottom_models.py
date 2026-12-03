@@ -35,6 +35,7 @@ from dashboard.components.bottom_ui import (
 from dashboard.components.coldpool_data import (
     MODEL_COLORS,
     MODEL_FULL_NAMES,
+    MOM6_FOOTER_RELEASE,
     MODEL_SOURCES,
     THRESHOLDS,
     list_bottom_state_regions,
@@ -444,7 +445,7 @@ def render(group: str = "bering") -> None:
 
     footer("Models: <b>Bering10K ROMS</b> (NOAA PMEL / UW — ACLIM hindcast "
            "<code>B10K-K20_Level2_CORECFS</code>) · <b>CEFI MOM6-COBALT-NEP10k v1.0</b> (NOAA GFDL; "
-           "Drenkard et&nbsp;al., GMD 18:5245, 2025; hindcast release <code>r20260701</code>, 1993-01..2025-12) — "
+           f"Drenkard et&nbsp;al., GMD 18:5245, 2025; {MOM6_FOOTER_RELEASE}) — "
            "compared to the observed cold-pool index (NOAA AFSC "
            "<code>afsc-gap-products/coldpool</code>, Zenodo 10.5281/zenodo.16915337). All lagged "
            "(recent-historical), not near-real-time.")

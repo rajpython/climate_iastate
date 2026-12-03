@@ -13,8 +13,14 @@ Statuses
 
 This is the reminder mechanism for sources that publish on no fixed date (AKFIN Economic SAFE,
 AFSC coldpool package, CEFI MOM6 releases, NCEI CTD accessions): a weekly cron runs it on the VM
-and the Mac; a BEHIND line is the cue to run the layer's ``action``. The companion calendar is
-``docs/operations/maintenance_calendar.md``.
+and the Mac (plus once after every deployment); a BEHIND line is the cue to run the layer's
+``action``. The companion calendar is ``docs/operations/maintenance_calendar.md``.
+
+The report is a dated SNAPSHOT, not a live probe: ``checked_at_utc`` says when it was taken and
+``schedule`` / ``next_scheduled_utc`` (from the ``schedule:`` block of the registry) say when the
+next one is due, so a reader can tell a stale snapshot from a stale layer (auditor finding,
+2026-12-03: the daily 15:00–15:30 UTC jobs had moved AO on while the Thursday snapshot still showed
+the previous day).
 
 CLI: mhw-freshness-check [--board-url https://marine.iastate.ai/api] [--only id,id] [--out DIR]
                          [--no-network-upstream] [--json]
@@ -147,6 +153,42 @@ def parse_psl_forecast_init(html: str) -> str | None:
     return f"{m.group(2)}-{month:02d}"
 
 
+def latest_init_month(times: Any) -> str:
+    """'YYYY-MM' of the newest value of a forecast file's ``start_time`` coordinate.
+
+    Accepts datetimes, cftime objects or numpy datetime64 — anything with ``year``/``month`` or
+    parseable by ``str()[:7]``. PSL's NMME file carries every initialization since 2021-01, so the
+    newest one is the current initialization."""
+    best = None
+    for t in times:
+        ym = f"{t.year}-{t.month:02d}" if hasattr(t, "year") and hasattr(t, "month") else str(t)[:7]
+        if best is None or ym > best:
+            best = ym
+    if best is None:
+        raise RuntimeError("empty start_time coordinate")
+    return best
+
+
+_WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+
+
+def next_scheduled_run(now: dt.datetime, weekday: str, hhmm: str, tz: str = "UTC") -> str:
+    """ISO-8601 UTC instant of the next weekly run (``weekday`` name, ``HH:MM`` in zone ``tz``)
+    strictly after ``now`` (aware or UTC-naive)."""
+    from zoneinfo import ZoneInfo
+    zone = ZoneInfo(tz)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    local = now.astimezone(zone)
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    target_wd = _WEEKDAYS[weekday.strip().lower()]
+    cand = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    cand += dt.timedelta(days=(target_wd - cand.weekday()) % 7)
+    if cand <= local:
+        cand += dt.timedelta(days=7)
+    return cand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def parse_akfin_item_value(html: str, item: str) -> str | None:
     """Value of a hidden Apex page item, e.g. P2001_MAXRPTYR."""
     m = re.search(rf'id="{re.escape(item)}"[^>]*\svalue="([^"]*)"', html) or \
@@ -215,15 +257,23 @@ def probe_psl_pdo(cfg: dict) -> str:
     return parse_psl_pdo_last(_get_text(cfg["url"]))
 
 
-def probe_psl_forecast_page(cfg: dict) -> str:
-    """The PSL page fills 'Forecast initial time' by script, so read the Last-Modified of the
-    product file the cron fetches instead: PSL posts each initialization in that month."""
+def probe_psl_forecast_file(cfg: dict) -> str:
+    """Newest initialization month in the product file the cron fetches, read from the file's own
+    ``start_time`` coordinate over an HTTP byte-range (netCDF-C ``#mode=bytes``; ~6 s, no download).
+
+    NOT the HTTP ``Last-Modified`` header: PSL rewrites ``NMME_prob90_latest.nc`` daily (observed
+    00:04 and 19:04 UTC on 2026-12-03 with ``start_time`` still ending 2026-11-01), so the header
+    month is not the initialization month — the first version of this probe reported a December
+    initialization that did not exist (auditor finding, 2026-12-03). The PSL page's 'Forecast
+    initial time' is filled by script and is only a fallback when no ``file`` is configured."""
     if cfg.get("file"):
-        req = urllib.request.Request(cfg["file"], method="HEAD", headers=UA)
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            lm = r.headers.get("Last-Modified")
-        d = dt.datetime.strptime(lm, "%a, %d %b %Y %H:%M:%S %Z")
-        return f"{d.year}-{d.month:02d}"
+        import netCDF4
+        ds = netCDF4.Dataset(cfg["file"] + "#mode=bytes")
+        try:
+            v = ds.variables[cfg.get("time_var", "start_time")]
+            return latest_init_month(netCDF4.num2date(v[:], v.units))
+        finally:
+            ds.close()
     return parse_psl_forecast_init(_get_text(cfg["url"]))
 
 
@@ -287,7 +337,8 @@ def probe_ncei_accession(cfg: dict) -> int:
 
 PROBES: dict[str, Callable[[dict], Any]] = {
     "ncei_listing": probe_ncei_listing, "csv_last_date": probe_csv_last_date, "psl_pdo": probe_psl_pdo,
-    "psl_forecast_page": probe_psl_forecast_page, "afsc_rda": probe_afsc_rda, "foss_landings": probe_foss_landings,
+    "psl_forecast_file": probe_psl_forecast_file, "psl_forecast_page": probe_psl_forecast_file,  # old name kept
+    "afsc_rda": probe_afsc_rda, "foss_landings": probe_foss_landings,
     "akfin_menu": probe_akfin_menu, "akfin_page_maxyear": probe_akfin_page_maxyear, "cefi_index": probe_cefi_index,
     "github_release": probe_github_release, "opendap_time": probe_opendap_time, "ncei_accession": probe_ncei_accession,
 }
@@ -325,8 +376,24 @@ def probe_board(cfg: dict, board_url: str) -> Any:
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
+def load_config(path: Path = CONFIG) -> dict:
+    return yaml.safe_load(path.read_text())
+
+
 def load_layers(path: Path = CONFIG) -> list[dict]:
-    return yaml.safe_load(path.read_text())["layers"]
+    return load_config(path)["layers"]
+
+
+def schedule_fields(schedule_cfg: dict | None, host: str, now: dt.datetime) -> dict:
+    """``schedule`` (verbatim registry entry for this host) + ``next_scheduled_utc`` for the report."""
+    sch = (schedule_cfg or {}).get(host)
+    if not sch:
+        return {"schedule": None, "next_scheduled_utc": None}
+    try:
+        nxt = next_scheduled_run(now, sch["weekday"], sch["time"], sch.get("tz", "UTC"))
+    except Exception as e:  # noqa: BLE001 — a malformed schedule must not sink the report
+        nxt = f"unparseable schedule: {type(e).__name__}: {e}"[:120]
+    return {"schedule": sch, "next_scheduled_utc": nxt}
 
 
 def detect_host() -> str:
@@ -357,10 +424,14 @@ def check_layer(layer: dict, board_url: str, network_upstream: bool = True, host
 
 
 def to_markdown(report: dict) -> str:
+    sch = report.get("schedule") or {}
     lines = [f"# Data freshness — {report['checked_at_utc']}", "",
              f"Board: {report['board_url']}  ·  CURRENT {report['counts'].get('CURRENT', 0)} · "
              f"BEHIND {report['counts'].get('BEHIND', 0)} · UNREACHABLE {report['counts'].get('UNREACHABLE', 0)} · "
              f"UNKNOWN {report['counts'].get('UNKNOWN', 0)}", "",
+             f"Snapshot taken {report['checked_at_utc']} on host '{report.get('host')}'; schedule: "
+             f"{sch.get('cron', '?')} ({sch.get('weekday', '?')} {sch.get('time', '?')} {sch.get('tz', 'UTC')}; "
+             f"{sch.get('note', '')}); next scheduled run {report.get('next_scheduled_utc')}.", "",
              "| status | layer | board has | upstream has | kind | action when behind |", "|---|---|---|---|---|---|"]
     order = {"BEHIND": 0, "UNKNOWN": 1, "UNREACHABLE": 2, "CURRENT": 3, "SKIPPED": 4}
     for r in sorted(report["layers"], key=lambda r: (order[r["status"]], r["id"])):
@@ -372,14 +443,18 @@ def to_markdown(report: dict) -> str:
 
 def run(board_url: str = DEFAULT_BOARD, only: list[str] | None = None, out_dir: Path = OUT_DIR,
         network_upstream: bool = True) -> dict:
-    layers = [ly for ly in load_layers() if not only or ly["id"] in only]
+    cfg = load_config()
+    layers = [ly for ly in cfg["layers"] if not only or ly["id"] in only]
     host = detect_host()
     results = [check_layer(ly, board_url, network_upstream, host) for ly in layers]
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    report = {"checked_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "board_url": board_url, "host": host, "counts": counts, "layers": results}
+    now = dt.datetime.now(dt.timezone.utc)
+    report = {"checked_at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "board_url": board_url, "host": host,
+              **schedule_fields(cfg.get("schedule"), host, now),
+              "counts": counts, "layers": results}
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "freshness.json").write_text(json.dumps(report, indent=1, default=str))
     (out_dir / "freshness.md").write_text(to_markdown(report))

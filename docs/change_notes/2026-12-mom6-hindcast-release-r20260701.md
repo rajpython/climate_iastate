@@ -41,7 +41,10 @@ everywhere. A script that reproduces the comparison from public data is kept at
   began in 2008, 2010 or 2015, the years for which they had been built); the survey-matched
   comparisons are unchanged in scope. Modelled pH likewise now spans 1993–2025 (was 2015–2024).
 - The source line on each affected page and the API `source` field now read "hindcast release
-  r20260701, 1993-01..2025-12".
+  r20260701, 1993-01..2025-12". *Correction (3 December 2026, independent auditor finding): the
+  modelled-salinity API (`/api/v1/ocean-health/modelled`) and the Arctic page footer omitted the
+  release identifier in the 03:17 UTC deployment; both now draw it from the single pinned constant
+  in `src/mhw/bottom/sources.py` and carry it from the next deployment.*
 
 ## Measured shifts in the board's own products (rebuild of 2 December 2026, r20260701 vs r20250912, overlapping years)
 

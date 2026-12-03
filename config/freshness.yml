@@ -9,12 +9,21 @@
 #          periodic    — upstream publishes once a year or so on no fixed date; the checker is the
 #                        reminder, the action is manual/semi-automatic
 #          release     — a dated model/package release; the board pins one and must decide to move
-# probes:  upstream:  {type: ncei_listing|csv_last_date|psl_pdo|psl_forecast_page|afsc_rda|foss_landings|
+# probes:  upstream:  {type: ncei_listing|csv_last_date|psl_pdo|psl_forecast_file|afsc_rda|foss_landings|
 #                      akfin_menu|akfin_page_maxyear|cefi_index|github_release|ncei_accession|opendap_time}
 #          board:     {type: api|parquet, ...}
 # compare: date | year | release  (how board vs upstream are compared)
 # season:  free text — when upstream usually posts (drives the calendar doc, not the checker)
 # action:  what to do when BEHIND (runbook section / command)
+
+# When the checker runs (reported in the JSON as `schedule` + `next_scheduled_utc`, so a reader can
+# tell a stale snapshot from a stale layer). The crontab lines live in scripts/freshness_weekly.sh.
+# Each deployment also runs it once (docs/operations/maintenance_calendar.md, "After every deploy").
+schedule:
+  vm:  {cron: "45 15 * * 1", weekday: Monday, time: "15:45", tz: UTC,
+        note: "weekly snapshot, plus once after every deployment; daily data jobs (15:00 tail adopt, 15:05 indices, 15:30 PSL) do NOT re-run it"}
+  mac: {cron: "45 8 * * 1", weekday: Monday, time: "08:45", tz: America/Chicago,
+        note: "weekly snapshot against the public API; local-only layers SKIPPED; not served"}
 
 layers:
   - id: oisst_tail
@@ -52,7 +61,8 @@ layers:
     kind: continuous
     compare: month
     max_lag_days: 1
-    upstream: {type: psl_forecast_page, url: https://psl.noaa.gov/marine-heatwaves/, file: https://downloads.psl.noaa.gov/Datasets/marinehw/NMME_prob90_latest.nc}
+    # reads the file's start_time coordinate (byte-range), NOT Last-Modified: PSL rewrites the file daily
+    upstream: {type: psl_forecast_file, url: https://psl.noaa.gov/marine-heatwaves/, file: https://downloads.psl.noaa.gov/Datasets/marinehw/NMME_prob90_latest.nc, time_var: start_time}
     board: {type: parquet, path: data/derived/psl_mhw/zone_series_trend.parquet, column: init_time, as: month, only_on: vm}
     season: monthly, new initialization in the first week of the month
     action: VM cron 15:30Z scripts/psl_mhw_refresh.sh
@@ -117,7 +127,7 @@ layers:
     compare: year
     upstream: {type: akfin_menu, url: "https://reports.psmfc.org/akfin/f?p=501:2001", field: P2001_MAXRPTYR}
     board: {type: api, path: /v1/econ/safe/reports, field: "max(reports.year_span)"}
-    season: published for the December NPFMC meeting; AKFIN tables usually refreshed mid-November (2026 vintage posted 16 Nov)
+    season: 'published for the December NPFMC meeting; AKFIN tables usually refreshed before the meeting (2026 vintage exported 2 Dec 2026; AKFIN pages then read "Data last refreshed - September 15, 2026")'
     action: runbook §3 — the headless-browser export (22 CSVs) + mhw-ingest-econ-safe; 2 Dec 2026 run documented in docs/operations/data_refresh_runbook.md
 
   - id: econ_safe_crab

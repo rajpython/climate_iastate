@@ -34,6 +34,7 @@ from dashboard.components.bottom_ui import (
     when_note,
 )
 from dashboard.components.coldpool_data import (
+    MOM6_FOOTER_RELEASE,
     MODEL_COLORS,
     MODEL_SOURCES,
     THRESHOLDS,
@@ -823,7 +824,7 @@ def _modelled_only(region: str) -> None:
     _depth_profile_card(region)           # bottom-temp-by-depth + Simpson's-paradox explanation (cross-shelf)
     _arctic_surface_bottom_card(region)   # OISST surface + model bottom, co-located (context, not validation)
     footer("Sources: <b>CEFI MOM6-COBALT-NEP10k v1.0</b> (NOAA GFDL; Drenkard et&nbsp;al., GMD 18:5245, "
-           "2025) — modelled bottom temperature over the ≤ 200 m shelf (ETOPO mask); NOAA OISST — "
+           f"2025; {MOM6_FOOTER_RELEASE}) — modelled bottom temperature over the ≤ 200 m shelf (ETOPO mask); NOAA OISST — "
            "observed summer surface temperature. Depth profile: MOM6 NEP10k Jul–Sep climatology "
            "2014–2024. No in-region survey → bottom is model-only, "
            "unvalidated here. Pacific Summer Water context: Pacini et al. 2019 (doi:10.1029/2019JC015261). "

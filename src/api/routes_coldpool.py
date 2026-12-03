@@ -25,6 +25,7 @@ from api.schema import (
     SurveyReplicateRecord,
 )
 from mhw.bottom.regions import BOTTOM_REGIONS
+from mhw.bottom.sources import MOM6_RELEASE_LABEL
 
 router = APIRouter()
 
@@ -35,7 +36,7 @@ MODEL_DIR = ROOT / "data" / "derived" / "cold_pool"
 # Modelled-source id -> user-facing source label (parquet filename is built per region).
 _MODEL_LABELS = {
     "bering10k": "Bering10K ROMS (modelled, shelf domain)",
-    "mom6_nep":  "MOM6 NEP10k (modelled, shelf domain; CEFI hindcast release r20260701, 1993-01..2025-12)",
+    "mom6_nep":  f"MOM6 NEP10k (modelled, shelf domain; CEFI {MOM6_RELEASE_LABEL})",
 }
 
 _MODEL_NOTE = (

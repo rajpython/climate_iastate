@@ -4,9 +4,13 @@ import datetime as dt
 import pytest
 
 from mhw.ops.freshness import (
+    PROBES,
     classify,
     get_field,
+    latest_init_month,
+    load_config,
     load_layers,
+    next_scheduled_run,
     parse_akfin_item_value,
     parse_akfin_select_max_year,
     parse_cefi_latest_release,
@@ -69,5 +73,36 @@ def test_registry_loads_and_is_well_formed():
         assert ly["kind"] in ("continuous", "periodic", "release")
         assert ly["compare"] in ("date", "month", "year", "release")
         assert "type" in ly["upstream"] and "type" in ly["board"]
+        assert ly["upstream"]["type"] in PROBES
         assert ly["action"] and ly["season"]
     assert isinstance(dt.date.today(), dt.date)
+
+
+def test_psl_forecast_layer_reads_the_file_time_coordinate_not_a_header():
+    """Regression for the 2026-12-03 auditor finding: PSL rewrites NMME_prob90_latest.nc daily, so
+    the Last-Modified month is not the initialization month. The probe must read start_time."""
+    psl = next(ly for ly in load_layers() if ly["id"] == "psl_mhw_forecast")
+    assert psl["upstream"]["type"] == "psl_forecast_file"
+    assert psl["upstream"]["file"].endswith("NMME_prob90_latest.nc")
+    # the pure part of the probe: newest start_time → 'YYYY-MM'
+    times = [dt.datetime(2021, 1, 1), dt.datetime(2026, 10, 1), dt.datetime(2026, 11, 1)]
+    assert latest_init_month(times) == "2026-11"
+    assert latest_init_month(["2026-11-01 00:00:00", "2026-09-01"]) == "2026-11"
+    with pytest.raises(RuntimeError):
+        latest_init_month([])
+
+
+def test_schedule_block_and_next_run():
+    cfg = load_config()
+    for host in ("vm", "mac"):
+        s = cfg["schedule"][host]
+        assert s["weekday"] == "Monday" and s["cron"] and s["time"] and s["tz"]
+    # Thursday 3 Dec 2026 19:00Z → the VM's Monday 15:45 UTC run is 7 Dec
+    thu = dt.datetime(2026, 12, 3, 19, 0, tzinfo=dt.timezone.utc)
+    assert next_scheduled_run(thu, "Monday", "15:45", "UTC") == "2026-12-07T15:45:00Z"
+    # exactly at the run instant → the following week (strictly after)
+    mon = dt.datetime(2026, 12, 7, 15, 45, tzinfo=dt.timezone.utc)
+    assert next_scheduled_run(mon, "Monday", "15:45", "UTC") == "2026-12-14T15:45:00Z"
+    assert next_scheduled_run(mon - dt.timedelta(minutes=1), "Monday", "15:45") == "2026-12-07T15:45:00Z"
+    # Mac: 08:45 America/Chicago on a Monday in December (CST = UTC−6) → 14:45Z
+    assert next_scheduled_run(thu, "Monday", "08:45", "America/Chicago") == "2026-12-07T14:45:00Z"
