@@ -93,7 +93,7 @@ are baked in:
 
 ## Currency and refresh
 
-- **Coverage:** most reports 2003–2024; a few begin 2009 or 2012.
+- **Coverage:** most reports 2003–2025 (2026 Economic SAFE edition, ingested December 2026); a few begin 2009 or 2012; fleet technical characteristics (GFSAFE019) ends 2024; crab reports end with the 2024 season.
 - **Refresh:** annual. The Economic SAFE finalizes with a lag; the board re-downloads the AKFIN
   Apex CSV exports and re-runs the ingest (`mhw-ingest-econ-safe`).
 - **Source:** AKFIN Groundfish Economic SAFE Apex reports — `reports.psmfc.org/akfin`.
