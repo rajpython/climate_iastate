@@ -151,8 +151,10 @@ def dedupe_rows(df: pd.DataFrame, report: EconReport, rel_tol: float = 1e-3) -> 
             if len(g) < 2:
                 return False
             a = g[num].astype(float)
-            if a.isna().any().any():      # a blanked suppression row beside a value row is NOT a duplicate
-                return False
+            na = a.isna()
+            if not na.eq(na.iloc[0], axis=1).all().all():
+                return False              # a blanked suppression row beside a value row is NOT a duplicate
+            a = a.loc[:, ~na.iloc[0]]     # compare the columns that are populated in every row
             span = (a.max() - a.min()).fillna(0.0)
             scale = a.abs().max().fillna(0.0)
             return bool((span <= rel_tol * scale + 1e-9).all())
