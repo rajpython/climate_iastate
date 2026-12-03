@@ -39,7 +39,7 @@ everywhere. A script that reproduces the comparison from public data is kept at
   recomputed on the new release and may differ in the second decimal place.
 - The modelled bottom salinity and oxygen series now span 1993–2025 everywhere (they previously
   began in 2008, 2010 or 2015, the years for which they had been built); the survey-matched
-  comparisons are unchanged in scope. Modelled pH still covers 2015–2025.
+  comparisons are unchanged in scope. Modelled pH likewise now spans 1993–2025 (was 2015–2024).
 - The source line on each affected page and the API `source` field now read "hindcast release
   r20260701, 1993-01..2025-12".
 
