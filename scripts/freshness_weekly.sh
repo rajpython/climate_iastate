@@ -12,8 +12,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; PROJECT_DIR="$(dirna
 log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 if [ -d /opt/iastate-ai/projects/mhw ] && command -v docker >/dev/null; then
     log "freshness check (VM, inside api container)"
-    docker compose exec -T api mhw-freshness-check --board-url http://localhost:8000 > /tmp/freshness.md; rc=$?
-    docker compose exec -T api cat data/derived/ops/freshness.md > /dev/null 2>&1 || true
+    # python -m, not the console script: derivative images COPY src/ without reinstalling entry points
+    docker compose exec -T api python -m mhw.ops.freshness --board-url http://localhost:8000 > /tmp/freshness.md; rc=$?
 else
     VENV="${VENV:-$PROJECT_DIR/.venv/bin}"; [ -x "$VENV/mhw-freshness-check" ] || VENV="$HOME/dev/climate_iastate/.venv/bin"
     log "freshness check (Mac, board = public API)"

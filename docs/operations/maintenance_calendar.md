@@ -36,8 +36,8 @@ upstream source and reports CURRENT / BEHIND / UNREACHABLE; it runs weekly on th
 - **January:** rotate `data/raw/akfin_exports/` (previous vintage into `vintage-<year>/`), prune
   `d1f-build-*` directories and `pre-*` image tags older than the last two deploys on the VM,
   confirm Let's Encrypt renewal in the Traefik log.
-- **After every deploy:** run `mhw-freshness-check` inside the api container so `/api/v1/freshness`
-  reflects the new code; re-read the auditor prompt in `docs/reviews/` if an outside check is due.
+- **After every deploy:** run `python -m mhw.ops.freshness --board-url http://localhost:8000` inside the api
+  container (derivative images do not reinstall console scripts) so `/api/v1/freshness` reflects the new code; re-read the auditor prompt in `docs/reviews/` if an outside check is due.
 
 ## 4. How the reminder works
 

@@ -1,6 +1,6 @@
 # Change note — MOM6 NEP10k model data rebuilt on CEFI hindcast release r20260701
 
-**Status: DRAFT, not yet applied.** Date to be filled in when the rebuilt data go live.
+**Status: APPLIED — live on marine.iastate.ai since 2026-12-03 03:17 UTC** (deployment tag D1F20261203T031659Z; previous images kept as pre-D1F20261203T031659Z).
 **Affects:** every panel labelled "MOM6 NEP10k" (modelled bottom temperature, modelled cold pool,
 survey-replicated model validation, modelled bottom salinity, the Arctic bottom-state page).
 **Does not affect:** the marine-heatwave record and tail, every observed (survey) series, the
