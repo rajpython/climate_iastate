@@ -40,6 +40,23 @@ everywhere. A script that reproduces the comparison from public data is kept at
 - The source line on each affected page and the API `source` field now read "hindcast release
   r20260701, 1993-01..2025-12".
 
+## Measured shifts in the board's own products (rebuild of 2 December 2026, r20260701 vs r20250912, overlapping years)
+
+| Product | Mean absolute change | Largest single-year change |
+|---|---|---|
+| SEBS modelled mean bottom temperature (July, shelf) | 0.10 °C | 0.17 °C |
+| SEBS modelled cold-pool area ≤ 2 °C (shelf domain) | 9,100 km² | 19,400 km² |
+| SEBS kriged (survey-footprint) cold-pool area ≤ 2 °C | 7,900 km² | 17,700 km² |
+| NBS modelled mean bottom temperature | 0.15 °C | 0.40 °C |
+| GOA modelled mean bottom temperature | 0.10 °C | 1.04 °C |
+| AI modelled mean bottom temperature | 0.04 °C | 0.23 °C |
+| Chukchi modelled mean bottom temperature | 0.20 °C | 1.01 °C |
+| Beaufort modelled mean bottom temperature | 0.45 °C | 1.71 °C |
+| Survey-replicated model bias, SEBS / GOA / AI | 0.06 / 0.03 / 0.02 °C | 0.11 / 0.06 / 0.04 °C |
+
+Observed survey values are untouched (zero change by construction). The Arctic regions move the
+most because they have no survey constraint and the two releases differ most under seasonal ice.
+
 ## What did not change
 
 The method is identical: the same shelf masks, the same July selector, the same survey-replication
